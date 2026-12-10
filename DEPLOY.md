@@ -68,7 +68,7 @@ xcrun simctl launch $UDID com.liangshu.ledger -demoData
 
 **关于 `-demoData`**（仅 DEBUG 构建生效）：自动填充两个月的演示账目、预算、专项、愿望，免去手动录入。注意两点：
 
-- 首次安装启动会**先显示欢迎页**（这是正常产品行为），点「开始使用」即可进入主界面看到演示数据；
+- 首次安装启动会**先显示欢迎页**（这是正常产品行为），点「开始记账」即可进入主界面看到演示数据；
 - 想跳过欢迎页直接进主界面：先退出 App，写一个偏好键再启动——
 
 ```bash
@@ -106,6 +106,7 @@ xcrun simctl launch $UDID com.liangshu.ledger -demoData
 | 构建报 «No profiles for com.liangshu.ledger» | 真机签名问题，见 §6 第 2 步改 bundle id；模拟器构建不受影响 |
 | 首次启动只有欢迎页 | 产品行为；见 §4 的 `hasOnboarded` 命令 |
 | 找不到 Ledger.app 产物 | 确认 build 用了 `-destination "platform=iOS Simulator,..."`；DerivedData 路径可用 `xcodebuild -scheme Ledger -showBuildSettings | grep TARGET_BUILD_DIR` 查 |
+| 卸载重装后跳过了欢迎页/残留旧偏好 | `simctl uninstall` 不清 cfprefsd 域，`hasOnboarded` 等键可能存活（E2E 实测）。用 §4 的 `defaults write com.liangshu.ledger hasOnboarded -bool false` 显式归位，或 `xcrun simctl erase <udid>` 彻底清机 |
 
 ## 8. 给 AI 智能体的特别约束
 

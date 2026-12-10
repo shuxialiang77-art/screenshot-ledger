@@ -66,7 +66,7 @@ xcodegen generate   # 源码文件增删后需要重新生成工程
 open Ledger.xcodeproj   # Xcode 里选一个 iPhone 模拟器，Cmd+R
 ```
 
-> 首次启动会看到欢迎页（点「开始使用」进入）。想在模拟器里直接看到一整月带数据的界面，见下一节的 `-demoData`。
+> 首次启动会看到欢迎页（点「开始记账」进入）。想在模拟器里直接看到一整月带数据的界面，见下一节的 `-demoData`。
 
 ## 🤖 让 AI 智能体替你部署
 
@@ -86,7 +86,7 @@ open Ledger.xcodeproj   # Xcode 里选一个 iPhone 模拟器，Cmd+R
 4. 核心测试：swift test --package-path Packages/LedgerCore，要求全绿（数百个用例）。
 5. 构建并启动：xcodebuild -scheme Ledger -destination "platform=iOS Simulator,id=<选一个可用 iPhone>" build；
    然后 xcrun simctl boot/install/launch <udid> com.liangshu.ledger -demoData（DEBUG 演示数据，免手动录入）。
-   注意：首次启动会先显示欢迎页，点「开始使用」进入；或先执行
+   注意：首次启动会先显示欢迎页，点「开始记账」进入；或先执行
    xcrun simctl spawn <udid> defaults write com.liangshu.ledger hasOnboarded -bool true 再启动。
 6. 验收（逐项报告实际达到的层级，不得把「命令成功」混同于「界面可见」）：
    App 进程已启动 → 首页有演示数据 → 用 xcrun simctl io <udid> screenshot 截图佐证；
