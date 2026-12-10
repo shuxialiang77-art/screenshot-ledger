@@ -233,6 +233,7 @@ public enum WidgetSnapshotBuilder {
             let displayEnd = calendar.date(byAdding: .day, value: -1, to: endExclusive) ?? endExclusive
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "zh_CN")
+            formatter.timeZone = calendar.timeZone // 跟随传入日历的时区：跨时区设备上日期文案不得漂移（CI/UTC 实测抓出）
             formatter.dateFormat = "M月d日"
             rangeBrief = WidgetRangeBrief(
                 title: "\(formatter.string(from: start)) - \(formatter.string(from: displayEnd))",
@@ -381,6 +382,7 @@ public enum WidgetMath {
         let (start, end) = weekInterval(of: now, weekStartMonday: weekStartMonday, calendar: calendar)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
+        formatter.timeZone = calendar.timeZone // 跟随传入日历的时区：跨时区设备上周区间文案不得漂移（CI/UTC 实测抓出）
         formatter.dateFormat = "M/d"
         let lastDay = calendar.date(byAdding: .day, value: -1, to: end) ?? end
         return "\(formatter.string(from: start)) – \(formatter.string(from: lastDay))"

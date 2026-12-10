@@ -1079,3 +1079,7 @@ LedgerCore **212/212**（+`AmountSearchTests` 4）；LedgerTests **53**（1 skip
 - CI（LedgerCore swift test on macos-latest）：已配置；**首跑因 GitHub 免费 macOS runner 容量排队超时失败**（"job was not acquired by Runner… capacity constraints"，非测试失败），已重跑观察；跑通前一律表述为「已配置，尚未验证」。
 - AGENTS.md §4 真机项（真实截图 OCR 冒烟/操作数实测/Face ID/快捷指令流/Data Protection/OCR ≤2s）[Needs Device Test] 不变，仍需用户在场。
 - 仓内文档不再引用 `mac-stage15.sh` 与 `支付截图/`；本机这两个文件原地保留未删。
+
+### 42.4 追记（同日）：CI 抓到真实时区 bug 并修复
+
+第三次触发 CI（容量排队两次后 runner 终于获得机器）**抓到 2 个真失败**：`WidgetSnapshotTests.testWeekTitleAndRange`/`testRangeAggregatesTitleAndDailyAverage`——根因是 `WidgetSnapshot.swift` 两处 `DateFormatter` **未设 timeZone**（数学全走传入 `calendar`（fixture 钉 Asia/Shanghai），格式化却跟进程时区：本机 CST 全绿、runner UTC 即漂一天）。**这是会影响到真实跨时区用户的产品 bug**（小组件周区间/自定义区间文案整体偏一天）。修复=两处补 `formatter.timeZone = calendar.timeZone`（与 `BillImport.parseRowDate` 既有模式一致；XlsxReader 已钉 GMT 无需动）；**本地 `TZ=UTC` 复现环境验证 561 全绿**后推送（README 的「561 全绿」表述自此含跨时区语义）。方法论沉淀：**「本机全绿」不等于「全绿」——任何带日期/格式化的测试套件必须在 `TZ=UTC` 下复跑一遍**；这正是开源发布要配 CI 的价值实证。
