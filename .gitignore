@@ -1,0 +1,25 @@
+# Build artifacts
+.build/
+DerivedData/
+xcuserdata/
+
+# XcodeGen 产物（用 project.yml 重新生成）
+*.xcodeproj
+
+# macOS
+.DS_Store
+
+# 私密素材：真实支付截图绝不入库（spec §52）
+Fixtures/private/
+支付截图/
+
+# 本地构建与工作过程产物（不入库）
+build/
+.dd/
+arena-outputs/
+
+# 个人工作笔记与一次性本机脚本（不入库）
+UI-完整优化方案.md
+钱迹对照-十大优化点.md
+mac-stage15.sh
+.zcodeignore

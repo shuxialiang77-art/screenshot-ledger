@@ -1,0 +1,135 @@
+name: Ledger
+options:
+  bundleIdPrefix: com.personal
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+    # 个人免费团队签名必须写在这里，否则 xcodegen generate 会把签名配置抹掉，
+    # 真机安装报 "No profiles for com.liangshu.ledger were found"
+    DEVELOPMENT_TEAM: ZNHZSDDM3T
+    TARGETED_DEVICE_FAMILY: "1"
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: 1.0.0
+    # 显式声明（等价于系统默认值）：Xcode 27 下 scheme 求值时缺省 PRODUCT_NAME
+    # 会解析成空串，导致链产物变成 ".app"、TEST_HOST 找不到测试宿主（2026-11-25 实测）
+    PRODUCT_NAME: "$(TARGET_NAME)"
+    # 同因补缺：生成器不再自带 ONLY_ACTIVE_ARCH 时，模拟器会同时编 x86_64+arm64 两个
+    # slice，而 SwiftPM 包只产 arm64 模块 → "built for incompatible target" 编译失败
+    ONLY_ACTIVE_ARCH: YES
+    ARCHS: arm64
+  configs:
+    debug:
+      # 测试目标 import @testable 需要主模块带 -enable-testing 编译（生成器省略后的补缺）
+      ENABLE_TESTABILITY: YES
+      # `#if DEBUG` 生效前提（生成器省略后的补缺，2026-11-27 实测）：缺了它整个 App 的
+      # DEBUG 段被静默编译掉——演示种子(-demoData)、截图路由(-tab/-show/-homeTab/-state)
+      # 全部失效，依赖它们的 UI 测试连环挂；增量构建复用旧目标文件会把问题掩盖很久
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+packages:
+  LedgerCore:
+    path: Packages/LedgerCore
+targets:
+  Ledger:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - "Ledger.entitlements"
+      # 小组件视图与主 App 共用（设置页实时预览渲染的就是小组件本体）
+      - path: Widget/WidgetViews.swift
+    dependencies:
+      - package: LedgerCore
+      # 小组件扩展（app-extension 依赖默认嵌入 PlugIns）
+      - target: LedgerWidget
+    # Stage 38：Info.plist 从 GENERATE_INFOPLIST_FILE 迁到显式生成，
+    # 为了注册 ledger:// 深链（小组件点击回 App 的 URL scheme）
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: 记账
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSFaceIDUsageDescription: 用于保护你的账本数据，防止他人查看。
+        CFBundleURLTypes:
+          - CFBundleURLName: com.liangshu.ledger
+            CFBundleURLSchemes:
+              - ledger
+    settings:
+      base:
+        # 个人免费签名要求全局唯一 ID（com.personal.ledger 已被占用）
+        PRODUCT_BUNDLE_IDENTIFIER: com.liangshu.ledger
+        CODE_SIGN_ENTITLEMENTS: App/Ledger.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_PREVIEWS: YES
+  LedgerWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+        excludes:
+          - "Info.plist"
+          - "LedgerWidget.entitlements"
+    dependencies:
+      - package: LedgerCore
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: 记账
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        # 扩展 bundle id 必须以主 App id 为前缀（个人免费签名全局唯一）
+        PRODUCT_BUNDLE_IDENTIFIER: com.liangshu.ledger.widget
+        CODE_SIGN_ENTITLEMENTS: Widget/LedgerWidget.entitlements
+  LedgerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: AppTests
+    dependencies:
+      - target: Ledger
+      # 显式链接 LedgerCore：静态包产物（LedgerCore.o）不会经宿主 App 传递给测试包，
+      # 缺了这条 LedgerTests 链接期报 Undefined symbols（2026-11-25 实测）
+      - package: LedgerCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.liangshu.ledger.tests
+        GENERATE_INFOPLIST_FILE: YES
+        # 宿主 App（TEST_HOST）的 @testable 符号在运行期由宿主进程提供，
+        # 链接期放行未定义符号（新链接器对 bundle 默认报错，2026-11-25 实测）
+        OTHER_LDFLAGS: "$(inherited) -Wl,-undefined,dynamic_lookup"
+  LedgerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Ledger
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.liangshu.ledger.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Ledger
+schemes:
+  Ledger:
+    build:
+      targets:
+        Ledger: all
+        LedgerWidget: all
+        LedgerTests: [test]
+        LedgerUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - LedgerTests
+        - LedgerUITests

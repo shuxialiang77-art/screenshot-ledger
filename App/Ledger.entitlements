@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 数据库与导出文件静态加密（discovery §12）：首次解锁前不可读 -->
+	<key>com.apple.developer.default-data-protection</key>
+	<string>NSFileProtectionComplete</string>
+	<!-- Stage 38：桌面小组件数据通道（快照 JSON + 配置 defaults 走同一 App Group） -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.liangshu.ledger</string>
+	</array>
+</dict>
+</plist>

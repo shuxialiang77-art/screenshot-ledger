@@ -1,0 +1,28 @@
+# LedgerCore 是纯 Foundation 的 Swift Package（swift-tools-version 5.10），
+# 不依赖 Apple 平台 SDK，因此在 GitHub 的 macOS runner 上即可跑全量单元测试。
+# 完整 iOS App 构建与 UI 测试依赖具体模拟器环境，暂不在 CI 中跑（见 DEPLOY.md 的本机部署路径）。
+name: LedgerCore Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Packages/LedgerCore/**"
+      - ".github/workflows/swift-test.yml"
+  pull_request:
+    paths:
+      - "Packages/LedgerCore/**"
+      - ".github/workflows/swift-test.yml"
+  workflow_dispatch:
+
+jobs:
+  swift-test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: swift --version
+
+      - name: Run LedgerCore tests
+        run: swift test --package-path Packages/LedgerCore
