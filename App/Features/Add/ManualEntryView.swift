@@ -471,7 +471,9 @@ struct ManualEntryView: View {
         // A3 修复（2026-12-10 交互审查）：支出↔收入切换后，旧类型的已选分类不得残留——
         // 否则网格无选中态、保存却落成「收入·餐饮」错账（快速文字路径已有同款 contains 校验）。
         // 转账→切回时保留原分类是预期行为（用户此前挑选不算错账）。
-        if newType != .transfer, let current = category,
+        // 退款流程豁免：预填的「原支出分类」（居住等，支出侧分类）是退款挂原单的既定语义，
+        // 不得按收入分类表清洗——首轮全量 UITest testRefundSwipeCreatesLinkedRefund 回归暴露。
+        if refundOf == nil, newType != .transfer, let current = category,
            !currentCategories.contains(where: { $0.name == current }) {
             category = nil
         }

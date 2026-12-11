@@ -187,7 +187,8 @@ struct SavingsPlanDetailView: View {
                             isPresented: Binding(get: { pendingDeleteBackup != nil },
                                                  set: { if !$0 { pendingDeleteBackup = nil } }),
                             titleVisibility: .visible) {
-            Button("删除备用方案", role: .destructive) {
+            // Arena 实施复审建议：按钮文案点名「及记录」，防止用户误以为只删计划不删存入记录。
+            Button("删除方案及记录", role: .destructive) {
                 if let backup = pendingDeleteBackup, backup.uuid != plan.uuid {
                     LedgerStore.SavingsPlans.delete(backup, context: context)
                     UINotificationFeedbackGenerator().notificationOccurred(.warning)

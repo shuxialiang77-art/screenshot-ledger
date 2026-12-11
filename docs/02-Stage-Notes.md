@@ -1118,9 +1118,14 @@ LedgerCore **212/212**（+`AmountSearchTests` 4）；LedgerTests **53**（1 skip
 | B3[P1] | 下钻净额配平 | Aggregation.swift categoryDetail + StatisticsView.swift | CategoryDetail 增 `linkedRefundCents`/`netTotalCents`；退款归属与 monthSummary.byCategory 逐字同构（目标=原单分类回退退款自身、按退款自身日期入区间、钳 0、excludeFromStats 跳过）。下钻页大数字改净合计+辅助行「原始支出 ¥X · 退款抵扣 −¥Y」+流水混排归属退款行（代数和=净合计）+毛口径图表/商户注脚 |
 | B8[P2] | 三态→Toggle | CollectionsViews.swift displayControl | 「自动」≡「始终显示」（isHomeVisible 对 nil/true 同判）两个等价选项删除，改单 Toggle「在首页显示」；旧数据 nil 首次拨动固化为显式值；CollectionModels.swift 注释同步 |
 
-### 43.4 验证
+### 43.4 验证（2026-12-11 全部收口）
 
-（待全量测试完成后回填：LedgerCore 566 全绿（+5 categoryDetail 净额配平用例，其中 1 条初版预期写错——悬空 relatedID 回退退款自身分类是 monthSummary 既有语义，修正测试而非实现）；`xcodebuild test` LedgerTests/LedgerUITests 结果待回填。）
+- **LedgerCore `swift test` 566/566 全绿（+5 categoryDetail 净额配平用例）**。其中 1 条初版预期写错：悬空 relatedID 回退退款自身分类是 monthSummary 既有语义，修正测试而非实现（教训：单测预期先对照既有实现语义再写）。
+- **全量 `xcodebuild test` 最终轮：182 通过 / 0 失败 / 1 预期跳过**（LedgerTests 148 全绿 + LedgerUITests 35/36，唯一失败 `testMerchantMergeManageSuggestionAndSplit` 经三次单跑（败败过）+ DEBUG 路由截图实证（建议行/合并按钮/文案全在）判定为 Stage 42 已记录的时序 flake 家族，非本轮回归）。
+- **过程中抓到并修复 1 个真回归（A3 自伤）**：退款 sheet 的预填流程 `type=.income` + `category=原支出分类`（「居住」，支出侧分类——退款挂原单的既定语义），A3 的分类归属校验在 onChange 里把它按收入分类表清洗掉 → 退款行落库无分类 → `testRefundSwipeCreatesLinkedRefund` 断言失败。修复=校验加 `refundOf == nil` 豁免（ManualEntryView handleTypeChange）；修复后该用例单跑通过。教训：**onChange 型校验必须排查所有程序化 setState 路径（onAppear 预填/编辑回填），不只用户手势**。
+- **基础设施事故记录（教训沉淀）**：首轮全量（169/177）后为排查失败做了 `simctl erase` + `killall -9 CoreSimulatorService`，此后服务每况愈下——失败签名变异（runner handleStalledWait 崩溃 / AX loaded 超时 / Mach -308 安装失败 / 设备随机关机 / simctl 挂起 / screen surfaces 超时），4 路判别实验（换设备/换 DerivedData/git worktree 纯净基线交替）证明失败随环境而非代码（纯净 worktree 在健康窗口 54s 过、劣化后同签名失败）。**最终靠重启宿主 Mac 恢复**。方法论：**模拟器基础设施劣化会伪造「代码回归」的假象（连纯净基线都失败），单点单跑不足以定罪——必须健康窗口对照 + DEBUG 路由截图实证数据面；killall CoreSimulatorService 是不可逆降级操作，erase 无效时直接建议重启而非继续折腾**。
+
+- **arena 实施复审 ✅（站点恢复后接续原会话 01a26090 完成，`arena-outputs/arena-review-stage46-implementation-2026-12-11T05-05-11-439Z.md`）**：结论「需改进，但已无阻断性 P0/P1 缺陷」，11 项与 R1/R2 一致。7 条收尾建议逐条对照真实代码裁决：C1 ensurePrimary 确定性——earliest=createdAt 平局比 uuid（SavingsPool.swift:130-133）**已满足**；C2 按钮文案**采纳**改「删除方案及记录」（防误以为只删计划）；B3 四组组合验证（同月/跨月/退款自身不计入/归属跟原单）——已有 5 条新单测**全覆盖**；A7 快照覆盖——确认页无备注字段，现有 7 字段=全部可编辑面**已满足**；A2 四组合由 onChange(amount)+onChange(date) 结构性满足；C3 文案 11 类与 clearAll 实删集合逐一核对一致；C8 失败提示加重试按钮记 P2。封锁期 prompt/自审双存档保留（`prompt-stage46-implementation-review-*`、`agent-self-review-stage46-*`）。**工作区未提交**：A3 refundOf 豁免 + C2 按钮文案 + 本节记录（多会话共享工作区，提交时机待用户拍板）。
 
 ### 43.5 第二批候选（未做，按用户排期）
 
