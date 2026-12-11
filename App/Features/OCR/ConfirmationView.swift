@@ -44,6 +44,28 @@ struct ConfirmationView: View {
     @State private var showCollectionPicker = false
     /// 保存成功动画。
     @State private var saved = false
+    /// A6 修复（2026-12-10 交互审查）：保存失败不再吞错——不播成功动画、不关页，如实报错。
+    @State private var saveErrorMessage: String?
+    /// A7 修复：取消/下滑放弃前先确认（与手动记账页同规则）。快照在 onAppear 学习套用之后取。
+    @State private var showDiscardConfirm = false
+    @State private var initialSnapshot: ConfirmationSnapshot?
+
+    private struct ConfirmationSnapshot: Equatable {
+        var amount: Int64?
+        var merchant: String
+        var category: String
+        var account: String
+        var date: Date
+        var collection: UUID?
+        var related: UUID?
+    }
+
+    private var hasUnsavedChanges: Bool {
+        guard let s = initialSnapshot else { return false }
+        return amountCents != s.amount || merchant != s.merchant || category != s.category
+            || account != s.account || date != s.date || collectionID != s.collection
+            || relatedOriginal?.uuid != s.related
+    }
 
     init(result: PaymentResult, imageData: Data?, onFinished: @escaping () -> Void) {
         self.result = result
@@ -140,13 +162,33 @@ struct ConfirmationView: View {
         .scrollBounceBehavior(.basedOnSize)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button("取消") { onFinished(); dismiss() }
+                Button("取消") {
+                    // A7 修复：有改动先确认放弃，与手动记账页同一交互规则。
+                    if hasUnsavedChanges {
+                        showDiscardConfirm = true
+                    } else {
+                        onFinished(); dismiss()
+                    }
+                }
             }
         }
         .onAppear(perform: applyLearning)
+        .onChange(of: amountCents) { _, _ in
+            // A2 修复：金额变化后原自动关联可能已不在候选里（如改大退款额）——失效即清，
+            // 杜绝页面说「可以不关联直接保存」却仍把旧关联写库的「隐形关联」。
+            validateRelatedOriginal()
+        }
         .onChange(of: date) { _, newDate in
             // 还没手动选过集合时，日期改动重新推荐（手动选过 = 用户意图，不覆盖）
             if !collectionAdjusted { collectionID = suggestedCollection(on: newDate) }
+            validateRelatedOriginal()
+        }
+        .interactiveDismissDisabled(hasUnsavedChanges)
+        .confirmationDialog("要放弃这笔账吗？", isPresented: $showDiscardConfirm, titleVisibility: .visible) {
+            Button("放弃更改", role: .destructive) {
+                onFinished(); dismiss()
+            }
+            Button("继续编辑", role: .cancel) {}
         }
         .sheet(isPresented: $showCollectionPicker) {
             CollectionRadioSheet(selection: $collectionID)
@@ -217,6 +259,13 @@ struct ConfirmationView: View {
             if let existing = duplicateExisting {
                 NavigationStack { TransactionDetailView(transaction: existing) }
             }
+        }
+        .alert("记账未成功", isPresented: Binding(
+            get: { saveErrorMessage != nil },
+            set: { if !$0 { saveErrorMessage = nil } })) {
+            Button("我知道了", role: .cancel) {}
+        } message: {
+            Text(saveErrorMessage ?? "")
         }
         .sensoryFeedback(.success, trigger: saved)
     }
@@ -553,6 +602,19 @@ struct ConfirmationView: View {
             relatedOriginal = allTransactions.first { $0.uuid == refundCandidates.first?.entry.id }
         }
         collectionID = suggestedCollection(on: date)
+        // A7：学习/自动推荐套用完成后再取快照——自动改动不算「用户改动」。
+        initialSnapshot = ConfirmationSnapshot(amount: amountCents, merchant: merchant, category: category,
+                                               account: account, date: date, collection: collectionID,
+                                               related: relatedOriginal?.uuid)
+    }
+
+    /// A2 修复：退款关联的候选随金额/日期实时重算，但旧关联不会自己消失——
+    /// 用户改大退款额后候选区显示「可以不关联直接保存」，旧关联却仍随保存生效。
+    /// 此处在金额/日期变化后校验：已选关联不在当前候选里 → 清空（只清不重选，选不选交还用户）。
+    private func validateRelatedOriginal() {
+        guard result.status == .refund, let related = relatedOriginal,
+              !refundCandidates.contains(where: { $0.entry.id == related.uuid }) else { return }
+        relatedOriginal = nil
     }
 
     /// 记账日期恰好落在唯一一个「起止都填了」的专项内 → 默认归入它；否则日常（不猜）。
@@ -692,7 +754,15 @@ struct ConfirmationView: View {
             LedgerStore.learnMerchantRule(merchant: merchantFinal, category: category, context: context)
         }
         UserDefaults.standard.set(account, forKey: "defaultAccountName")
-        try? context.save()
+        // A6 修复（2026-12-10 交互审查）：save 失败回滚并如实报错，绝不播「已保存」成功动画。
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            saveErrorMessage = "本地数据无法写入（可能是手机存储空间已满）。请清理存储空间后重试，本页内容已保留。"
+            return
+        }
         saved = true
         // 勾选弹跳后自动收起（UI 方案 §4.4）
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {

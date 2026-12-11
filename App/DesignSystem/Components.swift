@@ -82,22 +82,26 @@ struct ComparisonChip: View {
     let change: Double?
     /// 口径名（如「日均」），插在「比上月」之后；空 = 不说明。
     var metric: String = ""
+    /// 对比期名（B2 修复 2026-12-10 交互审查：年档比的是去年，不得硬编码「上月」）。
+    var period: String = "上月"
 
-    init(current: Int64, previous: Int64) {
+    init(current: Int64, previous: Int64, period: String = "上月") {
         self.change = LedgerAggregator.monthOverMonthPercent(current: current, previous: previous)
+        self.period = period
     }
 
     /// 调用方已算好的环比百分比（如日均口径）；nil 时整个 chip 隐藏。
-    init(change: Double?, metric: String = "") {
+    init(change: Double?, metric: String = "", period: String = "上月") {
         self.change = change
         self.metric = metric
+        self.period = period
     }
 
     var body: some View {
         if let change {
             let down = change < 0
             Label {
-                Text("比上月\(metric) \(change >= 0 ? "+" : "")\(String(format: "%.0f", change))%")
+                Text("比\(period)\(metric) \(change >= 0 ? "+" : "")\(String(format: "%.0f", change))%")
             } icon: {
                 Image(systemName: down ? "arrow.down.right" : "arrow.up.right")
             }

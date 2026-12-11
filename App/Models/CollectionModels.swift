@@ -21,8 +21,9 @@ final class SpendingCollection {
     var endDate: Date?
     /// 预算（分，恒为正；nil = 没填）。
     var budgetCents: Int64?
-    /// 首页显示覆盖：nil = 按日期自动；true = 始终显示；false = 从首页收起。
-    /// 新模型里的可选字段同样承载三态语义（nil 不是「没迁移到」而是「自动」）。
+    /// 首页显示覆盖：nil = 自动（2026-11-27 起与 true 行为一致——日期自动收起已移除）；
+    /// true = 显示；false = 从首页收起。UI 已降维为单 Toggle（B8 修复 2026-12-10），
+    /// nil 仅存于旧数据、首次拨动时固化为显式值。
     var pinnedToHome: Bool?
     var createdAt: Date
     var updatedAt: Date

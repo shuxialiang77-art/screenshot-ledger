@@ -196,7 +196,9 @@ struct SavingsPlanDetailView: View {
             }
             Button("取消", role: .cancel) { pendingDeleteBackup = nil }
         } message: {
-            Text("备用方案只是情景测算，删除不影响储蓄池与存入记录。")
+            // C2 修复（2026-12-10 交互审查）：原文案「不影响储蓄池与存入记录」与实际行为相反——
+            // delete 会级联删除该方案名下全部存入记录（旧版独立资金方案真实存在这种记录）。
+            Text("删除将连同该方案名下的存入记录（若有）一并删除，无法恢复；主计划与储蓄池不受影响。")
         }
         .confirmationDialog("把「\(promoteTarget?.name ?? "")」设为主计划？",
                             isPresented: Binding(get: { promoteTarget != nil },
@@ -232,6 +234,11 @@ struct SavingsPlanDetailView: View {
                             isPresented: $deletePrimaryConfirm,
                             titleVisibility: .visible) {
             Button("删除主计划（连同储蓄池记录）", role: .destructive) {
+                // C1 修复（2026-12-10 交互审查）：此前按钮只触觉+关页、从未真正删除（空操作）。
+                LedgerStore.SavingsPlans.delete(plan, context: context)
+                // 直删主计划后若还有备用方案，「有计划必有主」不变量被打破——就地修复
+                // （只提升主标记，绝不移动资金或记录），避免落回「无主标记」异常兜底页。
+                LedgerStore.SavingsPlans.ensurePrimary(context: context)
                 UINotificationFeedbackGenerator().notificationOccurred(.warning)
                 dismiss()
             }

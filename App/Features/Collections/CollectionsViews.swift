@@ -211,25 +211,22 @@ struct CollectionDetailView: View {
         .accessibilityIdentifier("col.detail.add")
     }
 
-    /// 首页显示：自动 / 始终显示 / 从首页收起（三态，与设计一致）。
+    /// 首页显示（B8 修复 2026-12-10 交互审查）：原三态中「自动」与「始终显示」行为完全相同
+    /// （日期自动收起已移除，Collections.isHomeVisible 对 nil/true 同判）——两个名字不同、
+    /// 行为 100% 相同的选项属「安慰剂控件」，切换无任何反馈必被当成没保存。降维成单 Toggle。
     private var displayControl: some View {
         VStack(alignment: .leading, spacing: DS.s1) {
-            Text("首页显示").font(.footnote).foregroundStyle(.secondary)
-            ThemeSegmentedPicker(label: "首页显示",
-                                 selection: Binding(
-                                     get: { collection.pinnedToHome },
-                                     set: { newValue in
-                                         guard LedgerStore.Collections.setPinned(collection, to: newValue,
-                                                                                 context: context) else { return }
-                                         UISelectionFeedbackGenerator().selectionChanged()
-                                     }),
-                                 options: [
-                                    .init(value: Bool?.none, title: "自动", identifier: "col.detail.pin.auto"),
-                                    .init(value: Bool?.some(true), title: "始终显示", identifier: "col.detail.pin.show"),
-                                    .init(value: Bool?.some(false), title: "从首页收起", identifier: "col.detail.pin.hide"),
-                                 ],
-                                 containerIdentifier: "col.detail.pin")
-            Text("专项不会自动收起；不想在首页显示的选「从首页收起」，随时可改回。")
+            Toggle("在首页显示", isOn: Binding(
+                get: { collection.pinnedToHome != false },
+                set: { newValue in
+                    // 旧数据的 nil（自动）在首次拨动时固化为显式值；两者行为本就一致。
+                    guard LedgerStore.Collections.setPinned(collection, to: newValue,
+                                                            context: context) else { return }
+                    UISelectionFeedbackGenerator().selectionChanged()
+                }))
+                .font(.subheadline.weight(.medium))
+                .accessibilityIdentifier("col.detail.pin")
+            Text("关掉后专项从首页收起（全部专项页仍可见），随时可以打开。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }

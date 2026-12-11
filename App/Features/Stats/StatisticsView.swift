@@ -189,8 +189,12 @@ struct StatisticsPane: View {
                 }
                 Spacer()
                 if timeScope != .custom {
-                    ComparisonChip(current: rangeTotals.totalExpenseCents,
-                                   previous: previousPeriodExpense)
+                    // B1 修复（2026-12-10 交互审查）：环比分子必须与旁边大数字同口径
+                    //（此前分子恒毛支出、分母随净/毛开关——默认净模式下同屏两数字可反向）。
+                    // B2 修复：年档对比期是去年，文案不得写「比上月」。
+                    ComparisonChip(current: headlineExpense,
+                                   previous: previousPeriodExpense,
+                                   period: timeScope == .year ? "去年" : "上月")
                 }
             }
             Text("支出")
@@ -238,7 +242,9 @@ struct StatisticsPane: View {
         case .year:
             let start = calendar.date(from: DateComponents(year: yearScope - 1, month: 1, day: 1))!
             let end = calendar.date(from: DateComponents(year: yearScope, month: 1, day: 1))!
-            return LedgerAggregator.rangeSummary(of: entries, from: start, to: end, calendar: calendar).totalExpenseCents
+            // B1 修复：对比期口径必须与分子一致（跟随净/毛开关），不得一边净一边毛。
+            let totals = LedgerAggregator.rangeSummary(of: entries, from: start, to: end, calendar: calendar)
+            return netExpenseMode ? totals.netExpenseCents : totals.totalExpenseCents
         case .custom:
             return 0
         }
@@ -720,6 +726,25 @@ struct CategoryDrillDownView: View {
         snapshot.suggestions(relatedTo: Set(detail.topMerchants.map(\.name)))
     }
 
+    /// B3 修复：归属本分类的关联退款账目（与 categoryDetail 的退款归属同口径——
+    /// 目标分类取原支出分类、退款按自身日期入区间）。流水含退款行后，列表代数和 = 净合计。
+    private var attributedRefundTxns: [Transaction] {
+        let byID = Dictionary(transactions.map { ($0.uuid, $0) }, uniquingKeysWith: { first, _ in first })
+        return transactions.filter { txn in
+            guard txn.isRefund, !txn.isExcludedFromStats,
+                  let related = txn.relatedTransactionId, related != txn.uuid,
+                  txn.transactionDate >= start, txn.transactionDate < end else { return false }
+            let target = byID[related]?.categoryName ?? txn.categoryName ?? "其他"
+            return target == categoryName
+        }
+    }
+
+    /// 流水展示行 = 支出 + 归属退款，按日期倒序混排。
+    private var displayRows: [Transaction] {
+        (inRangeTransactions + attributedRefundTxns)
+            .sorted { $0.transactionDate > $1.transactionDate }
+    }
+
     private var inRangeTransactions: [Transaction] {
         transactions.filter {
             $0.type == .expense && !$0.isRefund && !$0.isExcludedFromStats
@@ -742,12 +767,19 @@ struct CategoryDrillDownView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: DS.s4) {
                 VStack(alignment: .leading, spacing: DS.s1) {
-                    Text("合计 · \(detail.transactionCount) 笔")
+                    // B3 修复（2026-12-10 交互审查）：大数字改净合计——与入口处（环形扇区/
+                    // 「花在哪」排行）金额同口径，退款在页内如实披露，流水含退款行可配平。
+                    Text("净合计 · \(String(detail.transactionCount)) 笔支出")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text(MoneyFormatter.string(cents: detail.totalCents))
+                    Text(MoneyFormatter.string(cents: detail.netTotalCents))
                         .font(.system(size: 28, weight: .bold, design: .rounded))
                         .monospacedDigit()
+                    if detail.linkedRefundCents > 0 {
+                        Text("原始支出 \(MoneyFormatter.string(cents: detail.totalCents)) · 退款抵扣 −\(MoneyFormatter.string(cents: detail.linkedRefundCents))")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 trendCard
                 if !detail.topMerchants.isEmpty {
@@ -780,6 +812,11 @@ struct CategoryDrillDownView: View {
                 }
             }
             .frame(height: 130)
+            if detail.linkedRefundCents > 0 {
+                Text("每日趋势与商户 Top 为原始支出口径（未扣退款）")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
         }
         .padding(DS.s4)
         .themeCard()
@@ -886,7 +923,7 @@ struct CategoryDrillDownView: View {
         VStack(alignment: .leading, spacing: DS.s2) {
             Text("流水").font(.subheadline.weight(.medium))
             VStack(spacing: 0) {
-                ForEach(inRangeTransactions) { txn in
+                ForEach(displayRows) { txn in
                     NavigationLink {
                         TransactionDetailView(transaction: txn)
                     } label: {
@@ -894,7 +931,7 @@ struct CategoryDrillDownView: View {
                             .padding(.vertical, DS.s2)
                     }
                     .buttonStyle(.plain)
-                    if txn.uuid != inRangeTransactions.last?.uuid {
+                    if txn.uuid != displayRows.last?.uuid {
                         Divider().opacity(0.5)
                     }
                 }

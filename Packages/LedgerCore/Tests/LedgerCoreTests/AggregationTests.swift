@@ -207,4 +207,96 @@ final class AggregationTests: XCTestCase {
         // 金额最大的 5 个留下，且按金额降序。
         XCTAssertEqual(detail.topMerchants.map(\.name), ["商户7", "商户6", "商户5", "商户4", "商户3"])
     }
+
+    // MARK: 分类下钻净额配平（B3 修复 2026-12-10 交互审查：入口净额、落地毛额的金额断裂）
+
+    func testCategoryDetailNetTotalSubtractsAttributedRefunds() {
+        let originalID = UUID()
+        let entries = [
+            LedgerEntry(id: originalID, type: .expense, amountCents: 11_000, categoryName: "餐饮",
+                        transactionDate: date(11, 21), merchantName: "火锅"),
+            LedgerEntry(type: .income, amountCents: 3_000, categoryName: "餐饮",
+                        transactionDate: date(11, 23), isRefund: true, relatedID: originalID),
+        ]
+        let r = LedgerAggregator.dayRange(from: date(11, 20), to: date(11, 24), calendar: calendar)
+        let detail = LedgerAggregator.categoryDetail(of: entries, categoryName: "餐饮",
+                                                     from: r.start, to: r.end, calendar: calendar)
+        XCTAssertEqual(detail.totalCents, 11_000)          // 毛口径保持不变（商户 Top/每日趋势仍毛）
+        XCTAssertEqual(detail.linkedRefundCents, 3_000)
+        XCTAssertEqual(detail.netTotalCents, 8_000)        // 与月度分类排行净额同口径
+        XCTAssertEqual(detail.transactionCount, 1)         // 笔数只计支出（保持既有语义）
+    }
+
+    func testCategoryDetailRefundAttributionFollowsOriginalCategory() {
+        let diningID = UUID()
+        let shoppingID = UUID()
+        let entries = [
+            LedgerEntry(id: diningID, type: .expense, amountCents: 10_000, categoryName: "餐饮",
+                        transactionDate: date(11, 21)),
+            // 退款自身分类写「购物」，但原单是餐饮 → 归属餐饮（与 monthSummary 同构）
+            LedgerEntry(type: .income, amountCents: 2_000, categoryName: "购物",
+                        transactionDate: date(11, 22), isRefund: true, relatedID: diningID),
+            // 指向购物原单的退款 → 不归属餐饮（归属跟原单分类走，与 monthSummary 同构）
+            LedgerEntry(id: shoppingID, type: .expense, amountCents: 9_000, categoryName: "购物",
+                        transactionDate: date(11, 21)),
+            LedgerEntry(type: .income, amountCents: 1_000, categoryName: "餐饮",
+                        transactionDate: date(11, 22), isRefund: true, relatedID: shoppingID),
+        ]
+        let r = LedgerAggregator.dayRange(from: date(11, 20), to: date(11, 24), calendar: calendar)
+        let detail = LedgerAggregator.categoryDetail(of: entries, categoryName: "餐饮",
+                                                     from: r.start, to: r.end, calendar: calendar)
+        XCTAssertEqual(detail.linkedRefundCents, 2_000)
+        XCTAssertEqual(detail.netTotalCents, 8_000)
+    }
+
+    func testCategoryDetailRefundWithoutRelationOrExcludedNotAttributed() {
+        let entries = [
+            LedgerEntry(type: .expense, amountCents: 10_000, categoryName: "餐饮",
+                        transactionDate: date(11, 21)),
+            // 未关联的退款只算收入，不动分类净额（monthSummary 同规则）
+            LedgerEntry(type: .income, amountCents: 2_000, categoryName: "餐饮",
+                        transactionDate: date(11, 22), isRefund: true),
+            // 「不计入统计」的退款整体跳过
+            LedgerEntry(type: .income, amountCents: 3_000, categoryName: "餐饮",
+                        transactionDate: date(11, 22), isRefund: true,
+                        relatedID: UUID(), excludeFromStats: true),
+        ]
+        let r = LedgerAggregator.dayRange(from: date(11, 20), to: date(11, 24), calendar: calendar)
+        let detail = LedgerAggregator.categoryDetail(of: entries, categoryName: "餐饮",
+                                                     from: r.start, to: r.end, calendar: calendar)
+        XCTAssertEqual(detail.linkedRefundCents, 0)
+        XCTAssertEqual(detail.netTotalCents, 10_000)
+    }
+
+    func testCategoryDetailNetTotalClampedAtZero() {
+        let originalID = UUID()
+        let entries = [
+            LedgerEntry(id: originalID, type: .expense, amountCents: 11_000, categoryName: "餐饮",
+                        transactionDate: date(11, 21)),
+            LedgerEntry(type: .income, amountCents: 50_000, categoryName: "餐饮",
+                        transactionDate: date(11, 23), isRefund: true, relatedID: originalID),
+        ]
+        let r = LedgerAggregator.dayRange(from: date(11, 20), to: date(11, 24), calendar: calendar)
+        let detail = LedgerAggregator.categoryDetail(of: entries, categoryName: "餐饮",
+                                                     from: r.start, to: r.end, calendar: calendar)
+        XCTAssertEqual(detail.linkedRefundCents, 50_000)
+        XCTAssertEqual(detail.netTotalCents, 0) // 月度分类排行按分类钳 0，下钻同构
+    }
+
+    func testCategoryDetailRefundWithOriginalOutsideRangeStillAttributed() {
+        let originalID = UUID()
+        let entries = [
+            // 原支出在区间外（上月），退款在本区间 → 仍归属原单分类（退款按自身日期入区间）
+            LedgerEntry(id: originalID, type: .expense, amountCents: 20_000, categoryName: "餐饮",
+                        transactionDate: date(10, 15)),
+            LedgerEntry(type: .income, amountCents: 5_000, categoryName: "餐饮",
+                        transactionDate: date(11, 22), isRefund: true, relatedID: originalID),
+        ]
+        let r = LedgerAggregator.dayRange(from: date(11, 20), to: date(11, 24), calendar: calendar)
+        let detail = LedgerAggregator.categoryDetail(of: entries, categoryName: "餐饮",
+                                                     from: r.start, to: r.end, calendar: calendar)
+        XCTAssertEqual(detail.totalCents, 0)   // 区间内无支出
+        XCTAssertEqual(detail.linkedRefundCents, 5_000)
+        XCTAssertEqual(detail.netTotalCents, 0)
+    }
 }

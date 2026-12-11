@@ -31,6 +31,8 @@ struct SettingsView: View {
 
     @State private var exportURL: URL?
     @State private var backupURL: URL?
+    /// C8 修复（2026-12-10 交互审查）：CSV/JSON 导出失败此前完全静默（返回 nil 无反馈）。
+    @State private var exportErrorMessage: String?
     @State private var showImporter = false
     @State private var pendingRestore: BackupStore.Backup?
     @State private var importErrorMessage: String?
@@ -129,8 +131,13 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("import.entry")
                     Button("导出账本 CSV") {
-                        exportURL = CSVExporter.export(transactions: transactions,
-                                                       collectionNames: collectionNames)
+                        // C8 修复：失败（磁盘满等）不再静默，给出可读错误并留在本页。
+                        if let url = CSVExporter.export(transactions: transactions,
+                                                        collectionNames: collectionNames) {
+                            exportURL = url
+                        } else {
+                            exportErrorMessage = "CSV 文件无法写入本机（可能是存储空间已满）。请清理存储空间后重试。"
+                        }
                     }
                     if let exportURL {
                         ShareLink(item: exportURL) {
@@ -138,18 +145,22 @@ struct SettingsView: View {
                         }
                     }
                     Button("导出完整备份（JSON）") {
-                        backupURL = BackupStore.export(transactions: transactions,
-                                                       budgets: budgets,
-                                                       rules: merchantRules,
-                                                       accounts: accounts,
-                                                       recurringBills: recurringBills,
-                                                       savingsPlans: savingsPlans,
-                                                       savingsContributions: savingsContributions,
-                                                       moodRecords: moodRecords,
-                                                       wishes: wishes,
-                                                       wishDeposits: wishDeposits,
-                                                       collections: collections,
-                                                       merchantGroupRules: merchantGroupRules)
+                        if let url = BackupStore.export(transactions: transactions,
+                                                        budgets: budgets,
+                                                        rules: merchantRules,
+                                                        accounts: accounts,
+                                                        recurringBills: recurringBills,
+                                                        savingsPlans: savingsPlans,
+                                                        savingsContributions: savingsContributions,
+                                                        moodRecords: moodRecords,
+                                                        wishes: wishes,
+                                                        wishDeposits: wishDeposits,
+                                                        collections: collections,
+                                                        merchantGroupRules: merchantGroupRules) {
+                            backupURL = url
+                        } else {
+                            exportErrorMessage = "备份文件无法写入本机（可能是存储空间已满）。请清理存储空间后重试。"
+                        }
                     }
                     if let backupURL {
                         ShareLink(item: backupURL) {
@@ -186,7 +197,16 @@ struct SettingsView: View {
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("将删除全部账目、预算、商户记忆、定期账单与储蓄计划，且无法恢复。分类与账户不会被删除。")
+                // C3 修复（2026-12-10 交互审查）：原文案漏列心情/愿望/省入/专项/商户合并，
+                // 实际 clearAll 删 11 类模型——破坏性确认必须与真实删除范围一致。
+                Text("将删除全部账目、预算、商户记忆、定期账单、储蓄计划与存入记录、心情打卡、愿望与省入、专项集合、商户合并规则，且无法恢复。分类与账户不会被删除。")
+            }
+            .alert("导出失败", isPresented: Binding(
+                get: { exportErrorMessage != nil },
+                set: { if !$0 { exportErrorMessage = nil } })) {
+                Button("好的", role: .cancel) {}
+            } message: {
+                Text(exportErrorMessage ?? "")
             }
             .fileImporter(isPresented: $showImporter,
                           allowedContentTypes: [.json],

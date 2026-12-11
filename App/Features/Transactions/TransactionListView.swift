@@ -186,6 +186,8 @@ private struct TransactionListPane: View {
     @State private var editMode: EditMode = .inactive
     @State private var selectedUUIDs: Set<UUID> = []
     @State private var showBatchConfirm = false
+    /// A5 修复：单笔滑动删除的确认槽位（item 驱动，同 splitTarget/refundTarget 惯例）。
+    @State private var pendingDelete: Transaction?
     @State private var batchToast: String?
     // 拆分 / 退款 sheet（item 槽位；@Model 自动 Identifiable）
     @State private var splitTarget: Transaction?
@@ -387,6 +389,19 @@ private struct TransactionListPane: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text(batchSummaryText)
+        }
+        .confirmationDialog("删除这笔账目？", isPresented: Binding(
+            get: { pendingDelete != nil },
+            set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
+            Button("删除", role: .destructive) {
+                if let txn = pendingDelete { delete(txn) }
+                pendingDelete = nil
+            }
+            Button("取消", role: .cancel) { pendingDelete = nil }
+        } message: {
+            if let txn = pendingDelete {
+                Text("「\(TxnDisplay.dayTitle(for: txn.transactionDate)) · \(MoneyFormatter.string(cents: txn.amountCents))」删除后无法恢复。\(txn.isRefund || hasLinkedRefunds(txn) ? "关联退款的抵扣关系会一并失效。" : "")")
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .calendarQuickAdd)) { note in
             // 月历长按补记：同时退出批量模式，避免编辑态与新 sheet 叠加
@@ -799,7 +814,9 @@ private struct TransactionListPane: View {
         .tag(txn.uuid)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
-                delete(txn)
+                // A5 修复（2026-12-10 交互审查）：单笔滑动删除不再立即生效——
+                // 本地无废纸篓，删除即物理抹除；与批量删除同一确认口径，消除保护倒挂。
+                pendingDelete = txn
             } label: {
                 Label("删除", systemImage: "trash")
             }
@@ -915,6 +932,11 @@ private struct TransactionListPane: View {
         // 定期账单自动入账的删除会记录跳过标记，避免下次补账悄悄重生。
         LedgerStore.RecurringBills.deleteTransaction(txn, context: context)
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
+    }
+
+    /// A5 修复配套：该笔是否有关联退款（删除时提示抵扣关系将失效）。
+    private func hasLinkedRefunds(_ txn: Transaction) -> Bool {
+        transactions.contains { $0.isRefund && $0.relatedTransactionId == txn.uuid }
     }
 
     /// 复制一笔：字段原样复制，日期改为现在（高频重复消费场景）。

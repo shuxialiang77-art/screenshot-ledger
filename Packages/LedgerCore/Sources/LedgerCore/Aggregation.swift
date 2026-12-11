@@ -462,7 +462,13 @@ public enum LedgerAggregator {
 
     public struct CategoryDetail: Sendable, Hashable {
         public let categoryName: String
+        /// 原始支出合计（毛口径，不含退款抵扣）。
         public let totalCents: Int64
+        /// 区间内归属本分类的关联退款合计（B3 修复 2026-12-10 交互审查：此前下钻页只有毛额，
+        /// 与入口处（环形/「花在哪」排行）的净额对不上，且退款在页内无任何痕迹）。
+        public let linkedRefundCents: Int64
+        /// 净合计 = max(0, 毛合计 − 关联退款)，与月度/区间分类排行的净额口径一致（下钻必须能配平）。
+        public let netTotalCents: Int64
         public let daily: [DailyPoint]
         public let topMerchants: [MerchantTotal]
         public let transactionCount: Int
@@ -486,6 +492,19 @@ public enum LedgerAggregator {
         }
         let total = inRange.reduce(Int64(0)) { $0 + $1.amountCents }
 
+        // 关联退款归属（与 monthSummary.byCategory 逐字同构）：退款按其自身发生日期入区间，
+        // 目标分类取原支出的分类（原单可能在区间外/已删除 → 回退退款自身分类）；钳制不出现负合计。
+        let allByID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let attributedRefunds = entries.filter { refund in
+            guard refund.excludeFromStats == false, refund.isRefund,
+                  let related = refund.relatedID, related != refund.id,
+                  refund.transactionDate >= start, refund.transactionDate < end else { return false }
+            let target = allByID[related]?.categoryName ?? refund.categoryName ?? "其他"
+            return target == categoryName
+        }
+        let linkedRefundCents = attributedRefunds.reduce(Int64(0)) { $0 + $1.amountCents }
+        let netTotal = max(0, total - linkedRefundCents)
+
         var dayTotals: [Date: Int64] = [:]
         var cursor = calendar.startOfDay(for: start)
         while cursor < end {
@@ -508,7 +527,9 @@ public enum LedgerAggregator {
                 if lhs.amountCents != rhs.amountCents { return lhs.amountCents > rhs.amountCents }
                 return lhs.name < rhs.name
             }
-        return CategoryDetail(categoryName: categoryName, totalCents: total, daily: daily,
+        return CategoryDetail(categoryName: categoryName, totalCents: total,
+                              linkedRefundCents: linkedRefundCents, netTotalCents: netTotal,
+                              daily: daily,
                               topMerchants: Array(merchants.prefix(merchantLimit)),
                               transactionCount: inRange.count)
     }

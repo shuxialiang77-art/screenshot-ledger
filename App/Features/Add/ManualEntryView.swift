@@ -58,6 +58,8 @@ struct ManualEntryView: View {
     @State private var includeInSpendManual: Bool? = nil
     /// 取消时若有改动先确认放弃（Arena UX 复审 2026-11-27）。
     @State private var showDiscardConfirm = false
+    /// A6 修复（2026-12-10 交互审查）：保存失败不再吞错——不播成功动画、不关页，如实报错留在本页。
+    @State private var saveErrorMessage: String?
     // MARK: 快速文字（Stage 37，Budgetine 行为复刻）：顶部一句话 → 下方表单自动填充，均可手改。
     /// 用户手改过的字段在输入框文字再变化时不被覆盖；清空输入框 = 重置覆盖标记（表单值不动）。
     private enum EntryField: Hashable { case amount, type, category, merchant, date }
@@ -180,6 +182,13 @@ struct ManualEntryView: View {
             Button("好的", role: .cancel) {}
         } message: {
             Text("这笔退款关联的原账目已被删除，请关闭本页重新操作。")
+        }
+        .alert("记账未成功", isPresented: Binding(
+            get: { saveErrorMessage != nil },
+            set: { if !$0 { saveErrorMessage = nil } })) {
+            Button("我知道了", role: .cancel) {}
+        } message: {
+            Text(saveErrorMessage ?? "")
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -459,6 +468,13 @@ struct ManualEntryView: View {
         if newType == .transfer, toAccount == nil, let first = account {
             toAccount = accounts.first(where: { $0.name != first })?.name
         }
+        // A3 修复（2026-12-10 交互审查）：支出↔收入切换后，旧类型的已选分类不得残留——
+        // 否则网格无选中态、保存却落成「收入·餐饮」错账（快速文字路径已有同款 contains 校验）。
+        // 转账→切回时保留原分类是预期行为（用户此前挑选不算错账）。
+        if newType != .transfer, let current = category,
+           !currentCategories.contains(where: { $0.name == current }) {
+            category = nil
+        }
     }
 
     private var categorySection: some View {
@@ -614,7 +630,15 @@ struct ManualEntryView: View {
             .max() ?? -1
         context.insert(Category(name: finalName, symbol: newCategorySymbol, kind: type,
                                 sortOrder: maxOrder + 1, isSystem: false))
-        try? context.save()
+        // A6 修复：新建分类保存失败同样不吞错（否则用户以为建好了，保存时才发现没有）。
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            saveErrorMessage = "分类无法写入本机（可能是存储空间已满）。请清理存储空间后重试。"
+            return
+        }
         category = finalName
         categorySearch = ""
         categorySearchFocused = false
@@ -775,7 +799,15 @@ struct ManualEntryView: View {
         if let account {
             defaultAccountName = account
         }
-        try? context.save()
+        // A6 修复（2026-12-10 交互审查）：save 失败回滚并如实报错，绝不显示「已记账」。
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            saveErrorMessage = "本地数据无法写入（可能是手机存储空间已满）。请清理存储空间后重试，本页输入内容已保留。"
+            return
+        }
         savedTick += 1
         if editing != nil {
             dismiss()   // 编辑模式：保存即走
