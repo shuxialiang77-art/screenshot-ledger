@@ -9,6 +9,9 @@ struct MoneyKeypadView: View {
     let onComplete: () -> Void
     /// 完成键的 accessibilityIdentifier（不同页面区分查询；默认保持 manual.complete）。
     var completeIdentifier: String = "manual.complete"
+    /// 完成键文字（A12，2026-12-11 交互审查：同名不同义——手动页「完成」= 保存落账，
+    /// 拆分页同名却只是收起键盘。拆分页传「收起」如实表达动作）。
+    var completeTitle: String = "完成"
 
     @Environment(\.appTheme) private var theme
 
@@ -75,7 +78,7 @@ struct MoneyKeypadView: View {
                 feedback()
                 onComplete()
             } label: {
-                Text("完成")
+                Text(completeTitle)
                     .font(.headline)
                     .foregroundStyle(theme.palette.onBrand)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -83,7 +86,7 @@ struct MoneyKeypadView: View {
             }
             .buttonStyle(KeySurfaceStyle(background: theme.palette.brand, disabled: !canComplete))
             .disabled(!canComplete)
-            .accessibilityLabel("完成")
+            .accessibilityLabel(completeTitle)
             .accessibilityIdentifier(completeIdentifier)
             .frame(width: 76)
         }

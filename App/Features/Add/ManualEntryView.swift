@@ -30,6 +30,10 @@ struct ManualEntryView: View {
     @State private var merchant = ""
     @State private var note = ""
     @State private var date = Date()
+    /// A8（2026-12-11 交互审查补漏）：打开时的类型/日期基线——新建模式判断「有改动」用，
+    /// 只挑了分类或只改了日期再取消原来会静默丢弃。
+    @State private var openedType: TxnType = .expense
+    @State private var openedDate = Date()
     @State private var recentMerchants: [(name: String, category: String?)] = []
     @State private var account: String?
     @State private var toAccount: String?
@@ -95,8 +99,11 @@ struct ManualEntryView: View {
                 || merchant != (refund.merchant ?? "")
                 || note != (refund.merchant.map { "退款：\($0)" } ?? "退款")
                 || category != refund.categoryName
+                || date != openedDate
         }
+        // A8：新建模式补齐分类/日期/类型——只挑了分类、只把日期拨到昨天再取消也要确认放弃
         return (moneyInput.cents ?? 0) > 0 || !merchant.isEmpty || !note.isEmpty
+            || category != nil || type != openedType || date != openedDate
             || collectionAdjusted || excludeBudget || includeInSpendManual != nil
     }
 
@@ -238,8 +245,9 @@ struct ManualEntryView: View {
             handleQuickTextChange(newValue)
         }
         .onChange(of: date) { _, newDate in
-            // 未手动选过集合时，日期改动重新推荐（与确认页同规则）
-            if !collectionAdjusted, !isTransfer, refundOf == nil {
+            // 未手动选过集合时，日期改动重新推荐（与确认页同规则）；
+            // 只对支出行推荐——收入/退款/转账不参与集合（A10：别给出会被保存丢弃的可点控件）
+            if !collectionAdjusted, !isTransfer, refundOf == nil, type == .expense {
                 collectionID = CollectionMath.suggestedCollectionID(on: newDate, in: collections.map(\.record),
                                                                     calendar: Calendar.current)
             }
@@ -411,8 +419,10 @@ struct ManualEntryView: View {
             },
             expenseCategories: Set(expenseCategories.map(\.name)),
             incomeCategories: Set(incomeCategories.map(\.name)))
-        quickTextStatus = makeStatusLine(for: draft)
         applyDraft(draft)
+        // A4（2026-12-11 交互审查补漏）：先套用再拼状态行——句子描述「已填入」的值，
+        // 而非解析草稿的值（用户手改过的字段不会被草稿覆盖，按草稿拼会把旧值说回去）。
+        quickTextStatus = makeStatusLine(for: draft)
     }
 
     /// 「识别不出的字段不动」：nil 字段保持现值；用户手改过的字段跳过。
@@ -441,17 +451,21 @@ struct ManualEntryView: View {
     }
 
     private func makeStatusLine(for draft: QuickTextDraft) -> String? {
+        // A4：全部按当前表单状态取（= 用户实际会保存的值）；日期词只有草稿里有，照抄。
         var parts: [String] = []
-        if draft.type == .income { parts.append("收入") }
-        if let cents = draft.amountCents { parts.append(MoneyFormatter.string(cents: cents)) }
-        if let category = draft.category { parts.append(category) }
-        if let merchant = draft.merchant { parts.append(merchant) }
+        if type == .income { parts.append("收入") }
+        if let cents = moneyInput.cents, cents > 0 { parts.append(MoneyFormatter.string(cents: cents)) }
+        if let category { parts.append(category) }
+        if !merchant.isEmpty { parts.append(merchant) }
         if let word = draft.dateWord { parts.append(word) }
-        if parts.isEmpty {
-            return "没认出内容。试试「奶茶 15」「昨天霸王茶姬15」"
+        if parts.isEmpty || (draft.amountCents == nil && moneyInput.cents == nil) {
+            let summary = parts.joined(separator: " · ")
+            return summary.isEmpty
+                ? "没认出内容。试试「奶茶 15」「昨天霸王茶姬15」"
+                : "\(summary)；金额没认出，用键盘输入"
         }
         let summary = parts.joined(separator: " · ")
-        return draft.amountCents == nil ? "\(summary)；金额没认出，用键盘输入" : "已识别 \(summary)"
+        return "已填入 \(summary)，都能改"
     }
 
     private var typePicker: some View {
@@ -516,14 +530,22 @@ struct ManualEntryView: View {
             accountTitle: isTransfer ? "" : (account ?? "账户"),
             merchantTitle: isTransfer ? "" : (merchant.isEmpty ? "商户" : merchant),
             noteTitle: note.isEmpty ? "备注" : note,
-            collectionTitle: isTransfer || refundOf != nil
+            collectionTitle: isTransfer || refundOf != nil || type != .expense
                 ? nil
                 : CollectionDisplay.name(of: collectionID, in: collections),
+            dateAttention: dateAttentionHint,
             onDate: { activeSheet = .date },
             onAccount: { activeSheet = .account },
             onMerchant: { activeSheet = .merchant },
             onNote: { activeSheet = .note },
             onCollection: { activeSheet = .collection })
+    }
+
+    /// A11（2026-12-11 交互审查）：日期不是今天时在 chip 上注明实际记账日。
+    /// 「再记一笔」保留上一笔日期是批量补账的效率设计（arena R1 认可），但必须显眼。
+    private var dateAttentionHint: String? {
+        guard !Calendar.current.isDateInToday(date) else { return nil }
+        return "记在" + TxnDisplay.dayTitle(for: date)
     }
 
     // MARK: - 金额显示
@@ -685,15 +707,18 @@ struct ManualEntryView: View {
         if type == .transfer, toAccount == nil, let first = account {
             toAccount = accounts.first(where: { $0.name != first })?.name
         }
-        // 集合默认值：编辑沿用原归属；退款不参与；新建按记账日期落在唯一区间内推荐（Stage 30）。
+        // 集合默认值：编辑沿用原归属；退款/收入不参与（A10）；新建按记账日期落在唯一区间内推荐（Stage 30）。
         if let editing {
             collectionID = editing.collectionUUID
             // 安全可花手动标记：编辑收入时回填三态原值（nil = 推断态原样保留）
             includeInSpendManual = editing.includeInSafeToSpend
-        } else if refundOf == nil {
+        } else if refundOf == nil, type == .expense {
             collectionID = CollectionMath.suggestedCollectionID(on: date, in: collections.map(\.record),
                                                                 calendar: Calendar.current)
         }
+        // A8：初始值全部就位后取基线快照（自动预填不算用户改动）
+        openedType = type
+        openedDate = date
         recentMerchants = LedgerStore.recentMerchants(context: context)
         // DEBUG 钩子：-quickText 预填快速文字并走同一条解析路径（无头截图 / UI 测试）。
         #if DEBUG

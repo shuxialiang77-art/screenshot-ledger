@@ -78,15 +78,20 @@ struct HomeView: View {
 
     /// 英雄卡环比（2026-12 用户口径）：按「有支出记录天数」的日均对比，
     /// 不再直接比原始总额——月中才看总额会被天数差放大成虚高百分比。
+    /// B5（2026-12-11 交互审查补漏）：分子分母必须跟随大数字的净/毛口径——
+    /// 原实现分子恒毛、大数字跟随净/毛开关，同卡主数字与环比 chip 口径相反。
     private var heroDailyAverageChange: Double? {
         let entries = transactions.map(\.ledgerEntry)
         let previous = previousSummary
+        // arena 复审（Stage 47）：净模式下退款超过支出会得到负净额，对负数求环比没有意义
+        // （日常卡同款防护：netCents >= 0 才显示 chip）——直接隐藏。
+        guard headlineExpenseCents >= 0 else { return nil }
         return LedgerAggregator.monthOverMonthDailyAveragePercent(
-            currentTotal: summary.totalExpenseCents,
+            currentTotal: headlineExpenseCents,
             currentActiveDays: LedgerAggregator.activeExpenseDayCount(
                 of: entries, year: targetComponents.year, month: targetComponents.month,
                 calendar: calendar),
-            previousTotal: previous.totalExpenseCents,
+            previousTotal: netExpenseMode ? previous.netExpenseCents : previous.totalExpenseCents,
             previousActiveDays: LedgerAggregator.activeExpenseDayCount(
                 of: entries, year: previous.year, month: previous.month,
                 calendar: calendar))

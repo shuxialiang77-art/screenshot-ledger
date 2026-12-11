@@ -16,8 +16,9 @@ struct ImportEditRowSheet: View {
 
     @State private var draft: ImportService.EditableRow
     @State private var moneyInput: MoneyInputState
-    /// 备注聚焦（系统键盘弹出）时隐藏自定义键盘：两块键盘同屏互压（WishDepositSheet 同规则）。
-    @FocusState private var noteFocused: Bool
+    /// 文本框（备注/商户）聚焦（系统键盘弹出）时隐藏自定义键盘：两块键盘同屏互压
+    /// （WishDepositSheet 同规则）。C9：商户输入框原来没接 focus，系统键盘与数字键盘互压。
+    @FocusState private var textFocused: Bool
 
     init(initialRow: ImportService.EditableRow, isNewRow: Bool,
          onSave: @escaping (ImportService.EditableRow) -> Void) {
@@ -69,7 +70,7 @@ struct ImportEditRowSheet: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                if !noteFocused {
+                if !textFocused {
                     MoneyKeypadView(input: $moneyInput, canComplete: canSave,
                                     onComplete: save, completeIdentifier: "import.edit.complete")
                 }
@@ -117,6 +118,15 @@ struct ImportEditRowSheet: View {
                     .init(value: BillImporter.ImportedKind.income, title: "收入"),
                     .init(value: BillImporter.ImportedKind.ignored, title: "不计收支"),
                 ], containerIdentifier: "import.edit.kind")
+                // C7（2026-12-11 交互审查）：切换收/支后，不属于新类型的分类覆盖必须清掉
+                // （与手动记账 A3 同规则）——否则「改成收入的账单还挂着支出分类」落库。
+                .onChange(of: draft.kind) { _, newKind in
+                    guard let override = draft.categoryOverride else { return }
+                    let kindCategories: [Category] = newKind == .income ? incomeCategories : expenseCategories
+                    if !kindCategories.contains(where: { $0.name == override }) {
+                        draft.categoryOverride = nil
+                    }
+                }
             }
             DatePicker(selection: $draft.date, displayedComponents: [.date, .hourAndMinute]) {
                 Label("日期", systemImage: "calendar")
@@ -139,6 +149,7 @@ struct ImportEditRowSheet: View {
                     set: { draft.merchant = $0.isEmpty ? nil : $0 })) {
                     Text("（无）")
                 }
+                .focused($textFocused)
                 .accessibilityIdentifier("import.edit.merchant")
             }
             HStack(alignment: .top) {
@@ -148,7 +159,7 @@ struct ImportEditRowSheet: View {
                     set: { draft.note = $0.isEmpty ? nil : $0 })) {
                     Text("（无）")
                 }
-                .focused($noteFocused)
+                .focused($textFocused)
                 .accessibilityIdentifier("import.edit.note")
             }
         } header: {

@@ -27,6 +27,8 @@ struct ConfirmationView: View {
     @State private var date: Date
     @State private var amountEditText = ""
     @State private var showAmountEditor = false
+    /// A9（2026-12-11 交互审查）：无效金额不得静默关 sheet——报错并留在原处。
+    @State private var amountEditError: String?
     @State private var showMerchantEditor = false
     @State private var showImageZoom = false
     @State private var duplicateExisting: Transaction?
@@ -133,7 +135,11 @@ struct ConfirmationView: View {
                 merchantSection
                 categoryGrid
                 accountSection
-                collectionSection
+                // A10（2026-12-11 交互审查）：集合只在支出上有效（保存路径会丢弃收入的集合归属），
+                // 收入/退款页干脆不给出可点控件，杜绝「可选了却不生效」的行为脱节。
+                if txnType == .expense {
+                    collectionSection
+                }
                 if result.status == .refund {
                     refundLinkSection
                 }
@@ -179,8 +185,8 @@ struct ConfirmationView: View {
             validateRelatedOriginal()
         }
         .onChange(of: date) { _, newDate in
-            // 还没手动选过集合时，日期改动重新推荐（手动选过 = 用户意图，不覆盖）
-            if !collectionAdjusted { collectionID = suggestedCollection(on: newDate) }
+            // 还没手动选过集合时，日期改动重新推荐（手动选过 = 用户意图，不覆盖）；只对支出（A10）
+            if !collectionAdjusted, txnType == .expense { collectionID = suggestedCollection(on: newDate) }
             validateRelatedOriginal()
         }
         .interactiveDismissDisabled(hasUnsavedChanges)
@@ -203,9 +209,19 @@ struct ConfirmationView: View {
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.center)
                         .padding(.top, DS.s6)
+                        .accessibilityIdentifier("confirm.amount.field")
                     Text("元")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    // A9：无效输入（空 / 0 / 12.345 这类）不再静默关 sheet，红色原因留在本页
+                    if let amountEditError {
+                        Text(amountEditError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, DS.s4)
+                            .accessibilityIdentifier("confirm.amount.error")
+                    }
                     Spacer()
                 }
                 .background { ThemePageBackground() }
@@ -217,14 +233,22 @@ struct ConfirmationView: View {
                             if let cents = MoneyParser.parse(amountEditText), cents > 0 {
                                 amountCents = cents
                                 amountAdjusted = true
+                                amountEditError = nil
+                                showAmountEditor = false
+                            } else {
+                                amountEditError = amountEditText.trimmingCharacters(in: .whitespaces).isEmpty
+                                    ? "请输入金额"
+                                    : "没认出这个金额：请输入正数，最多两位小数"
                             }
-                            showAmountEditor = false
                         }
                         .fontWeight(.semibold)
+                        .accessibilityIdentifier("confirm.amount.confirm")
                     }
                 }
+                .onChange(of: amountEditText) { _, _ in amountEditError = nil }
             }
-            .presentationDetents([.height(220)])
+            .presentationDetents([.height(260)])
+            .onAppear { amountEditError = nil }
         }
         // 商户编辑
         .alert("商户", isPresented: $showMerchantEditor) {
@@ -601,7 +625,10 @@ struct ConfirmationView: View {
         if result.status == .refund {
             relatedOriginal = allTransactions.first { $0.uuid == refundCandidates.first?.entry.id }
         }
-        collectionID = suggestedCollection(on: date)
+        // 集合推荐只对支出做（收入/退款保存时会丢弃，A10——别给无效归属埋点）
+        if txnType == .expense {
+            collectionID = suggestedCollection(on: date)
+        }
         // A7：学习/自动推荐套用完成后再取快照——自动改动不算「用户改动」。
         initialSnapshot = ConfirmationSnapshot(amount: amountCents, merchant: merchant, category: category,
                                                account: account, date: date, collection: collectionID,

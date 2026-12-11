@@ -4,7 +4,7 @@ import LedgerCore
 
 // MARK: - 商户合并管理页（设置 → 记账 → 商户合并，Stage 42）
 
-/// 商户归一管理：自动归一组（可拆开）/ 手动合并组（可拆开）/ 建议合并（采纳或不再提醒）/ 手动新建。
+/// 商户归一管理：自动归一组（可拆开）/ 手动合并组（可拆开）/ 建议合并（采纳或永不合并）/ 手动新建。
 /// 数据原则：归一 = 映射表（MerchantGroupRule），绝不改写原始账目；本页只写映射，统计立即生效。
 struct MerchantMergeManageView: View {
     @Environment(\.appTheme) private var theme
@@ -19,7 +19,7 @@ struct MerchantMergeManageView: View {
         let preselect: [String]
     }
     @State private var editorTarget: EditorTarget?
-    /// 建议行「不再提醒」确认（拆开在组详情页内确认）。
+    /// 建议行「永不合并」确认（拆开在组详情页内确认）。
     @State private var ignoreCandidate: MerchantNormalizer.MergeSuggestion?
 
     private var snapshot: MerchantNormalization.Snapshot {
@@ -86,7 +86,7 @@ struct MerchantMergeManageView: View {
                 } header: {
                     Text("建议合并 · \(String(suggestions.count)) 组")
                 } footer: {
-                    Text("相似但拿不准的商户名不会自动合并：点「合并」选主名后生效，或选「不再提醒」。")
+                    Text("相似但拿不准的商户名不会自动合并：点「合并」选主名后生效，或选「永不合并」。")
                 }
                 .themeListRow()
             }
@@ -105,18 +105,21 @@ struct MerchantMergeManageView: View {
         .sheet(item: $editorTarget) { target in
             MerchantMergeEditorView(preselect: target.preselect)
         }
+        // C10（2026-12-11 交互审查）：原名「不再提醒」+红色 destructive 三层语义错位——
+        // 文案像「暂时别烦我」，样式像「删数据」，底层却是永久的不合并规则。改如实名称
+        // 「永不合并」+中性样式（不删任何数据，不该用危险色）。
         .confirmationDialog(
-            ignoreCandidate.map { "不再提醒「\($0.nameA) / \($0.nameB)」？" } ?? "",
+            ignoreCandidate.map { "永不合并「\($0.nameA) / \($0.nameB)」？" } ?? "",
             isPresented: Binding(get: { ignoreCandidate != nil }, set: { if !$0 { ignoreCandidate = nil } }),
             titleVisibility: .visible) {
-            Button("不再提醒", role: .destructive) {
+            Button("永不合并") {
                 guard let suggestion = ignoreCandidate else { return }
                 LedgerStore.Merchants.split(members: [suggestion.nameA, suggestion.nameB], context: context)
                 ignoreCandidate = nil
             }
             Button("取消", role: .cancel) { ignoreCandidate = nil }
         } message: {
-            Text("这两个商户名之后不再出现在建议里；想合并时可手动新建。")
+            Text("将永久记住这两个名字不归一：它们不再出现在合并建议里（已有的合并不受影响）。以后想合并可随时手动新建。")
         }
         .navigationTitle("商户合并")
         .navigationBarTitleDisplayMode(.inline)
@@ -166,14 +169,14 @@ struct MerchantMergeManageView: View {
                     .foregroundStyle(.tertiary)
                 Spacer()
                 // List 行内多按钮必须显式 borderless：默认样式下整行按钮联动，
-                // 点「合并…」会同时触发「不再提醒」（Stage 42 UITest 实测踩中）。
+                // 点「合并…」会同时触发「永不合并」（Stage 42 UITest 实测踩中，按钮名已改）。
                 Button("合并…") {
                     editorTarget = EditorTarget(preselect: [suggestion.nameA, suggestion.nameB])
                 }
                 .font(.footnote.weight(.semibold))
                 .buttonStyle(.borderless)
                 .accessibilityLabel("合并 \(suggestion.nameA) 与 \(suggestion.nameB)")
-                Button("不再提醒", role: .destructive) {
+                Button("永不合并") {
                     ignoreCandidate = suggestion
                 }
                 .font(.footnote)
@@ -256,7 +259,7 @@ struct MerchantGroupDetailView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text(backingRule == nil
-                 ? "统计立即还原为各商户独立显示；之后不再自动合并，也不再提醒。"
+                 ? "统计立即还原为各商户独立显示；之后不再自动合并，也不再出现在建议里。"
                  : "各商户恢复独立统计；之后可通过建议或手动新建重新合并。")
         }
         .navigationTitle(group.canonicalName)

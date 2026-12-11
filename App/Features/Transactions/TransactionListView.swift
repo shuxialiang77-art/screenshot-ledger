@@ -490,11 +490,24 @@ private struct TransactionListPane: View {
             }
             if let summary = monthSummary {
                 HStack(spacing: DS.s5) {
+                    // B4（2026-12-11 交互审查）：明细页月头是毛支出（与日历格/日分组头同口径、能配平），
+                    // 而首页/统计默认净支出——同月三个页面三个「支出」数必须能对上。
+                    // 有关联退款时补一个净数：用户拿它即可与首页/统计核账。
                     Text("支出 \(MoneyFormatter.string(cents: summary.totalExpenseCents))")
                         .font(.footnote.weight(.medium))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
+                    if summary.netExpenseCents != summary.totalExpenseCents {
+                        // arena 复审（Stage 47）条件①：辅助数必须明确标「净支出」，不能是含糊的「净」
+                        Text("净支出 \(MoneyFormatter.string(cents: summary.netExpenseCents))")
+                            .font(.footnote)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .accessibilityLabel("净支出（已扣关联退款）\(MoneyFormatter.digits(cents: summary.netExpenseCents)) 元")
+                    }
                     Text("收入 \(MoneyFormatter.string(cents: summary.totalIncomeCents))")
                         .font(.footnote.weight(.medium))
                         .monospacedDigit()
@@ -504,6 +517,7 @@ private struct TransactionListPane: View {
                     Spacer()
                 }
                 .padding(.leading, DS.s1)
+                .accessibilityElement(children: .combine)
             }
         }
         .padding(.horizontal, DS.s4)
@@ -600,12 +614,17 @@ private struct TransactionListPane: View {
                         row(for: txn)
                     }
                 } header: {
-                    // 点日期区直接补记该日（钱迹口径）
+                    // 点日期区直接补记该日（钱迹口径）；B9：加一个可点暗示（＋号），
+                    // 否则这是整页唯一的隐形按钮——没有任何视觉线索表明日期头可以点。
                     Button {
                         quickAddDate = section.date
                         showQuickAdd = true
                     } label: {
                         HStack {
+                            Image(systemName: "plus.circle")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
                             Text(section.title)
                                 .foregroundStyle(.secondary)
                             Spacer()
@@ -617,6 +636,7 @@ private struct TransactionListPane: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("在\(section.title)补记一笔")
                 }
             }
         }
@@ -966,6 +986,12 @@ struct TxnFilterSheet: View {
 
     /// 草稿：确定后才写回，取消即丢弃。
     @State private var draft = TxnFilter()
+    /// B10（2026-12-11 交互审查）：时间过滤开关 + 真实草稿值。
+    /// 旧实现 DatePicker 用「3 年前~今天」假占位，用户分不清「没筛选」还是「筛了三年」；
+    /// 关 = 显式「不限」，开 = 两个真实日期选择器。
+    @State private var timeFilterOn = false
+    @State private var timeFrom = Date()
+    @State private var timeTo = Date()
 
     private var visibleCategories: [Category] {
         allCategories.filter { !$0.isHidden }
@@ -1008,19 +1034,17 @@ struct TxnFilterSheet: View {
                 .themeListRow()
 
                 Section("时间范围") {
-                    DatePicker("从", selection: Binding(
-                        get: { draft.from ?? Calendar.current.date(byAdding: .year, value: -3, to: Date())! },
-                        set: { draft.from = $0 }))
-                        .environment(\.locale, Locale(identifier: "zh_CN"))
-                    DatePicker("到", selection: Binding(
-                        get: { draft.to ?? Date() },
-                        set: { draft.to = $0 }))
-                        .environment(\.locale, Locale(identifier: "zh_CN"))
-                    Button("清除时间范围") {
-                        draft.from = nil
-                        draft.to = nil
+                    Toggle("限定时间范围", isOn: $timeFilterOn)
+                    if timeFilterOn {
+                        DatePicker("从", selection: $timeFrom)
+                            .environment(\.locale, Locale(identifier: "zh_CN"))
+                        DatePicker("到", selection: $timeTo)
+                            .environment(\.locale, Locale(identifier: "zh_CN"))
+                    } else {
+                        Text("不限——所有时间的账目都参与筛选。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
-                    .foregroundStyle(theme.palette.brand)
                 }
                 .themeListRow()
             }
@@ -1030,18 +1054,33 @@ struct TxnFilterSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("重置") { draft = TxnFilter() }
-                        .foregroundStyle(theme.palette.brand)
+                    Button("重置") {
+                        draft = TxnFilter()
+                        timeFilterOn = false
+                    }
+                    .foregroundStyle(theme.palette.brand)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("确定") {
+                        if timeFilterOn {
+                            draft.from = timeFrom
+                            draft.to = timeTo
+                        } else {
+                            draft.from = nil
+                            draft.to = nil
+                        }
                         filter = draft
                         dismiss()
                     }
                     .fontWeight(.semibold)
                 }
             }
-            .onAppear { draft = filter }
+            .onAppear {
+                draft = filter
+                timeFilterOn = draft.from != nil || draft.to != nil
+                timeFrom = draft.from ?? Calendar.current.date(byAdding: .year, value: -3, to: Date())!
+                timeTo = draft.to ?? Date()
+            }
         }
         .presentationDetents([.large])
     }
@@ -1109,7 +1148,15 @@ struct MonthGrid: View {
                             isFuture: date > Date(),
                             showAmount: showAmounts)
                         .onTapGesture {
-                            if date > Date() { selected.wrappedValue = nil; return }
+                            // B9（2026-12-11 交互审查）：未来日期原来「点按静默失败、长按才能补记」，
+                            // 同一格不可看却可写、两个手势两种行为。统一：未来日期点按 = 直接补记该日
+                            //（与长按菜单同一路径；未来日子没有流水可过滤，补记是唯一有意义的动作）。
+                            if date > Date() {
+                                selected.wrappedValue = nil
+                                NotificationCenter.default.post(
+                                    name: .calendarQuickAdd, object: calendar.startOfDay(for: date))
+                                return
+                            }
                             selected.wrappedValue = date
                         }
                         .contextMenu {

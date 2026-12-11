@@ -10,15 +10,22 @@ public struct AmountCandidate: Sendable, Hashable {
     /// 评分依据（中文短语，便于调试与未来展示）。
     public let reasons: [String]
     public let visionConfidence: Double
+    /// 该候选出自「无锚点多金额取小」启发式（arena 复审 Stage 47-P1）：
+    /// 取小是在替用户赌「更小者更可能是实付」，页面本身是模糊场景——
+    /// PaymentParser 据此把金额置信度一并压到低置信线下，黄色提示交用户复核，
+    /// 不让启发式选择伪装成高置信结论。
+    public let isNoAnchorHeuristic: Bool
 
     public init(amountCents: Int64, rawText: String, rect: NormalizedRect,
-                score: Double, reasons: [String], visionConfidence: Double) {
+                score: Double, reasons: [String], visionConfidence: Double,
+                isNoAnchorHeuristic: Bool = false) {
         self.amountCents = amountCents
         self.rawText = rawText
         self.rect = rect
         self.score = score
         self.reasons = reasons
         self.visionConfidence = visionConfidence
+        self.isNoAnchorHeuristic = isNoAnchorHeuristic
     }
 }
 
@@ -54,6 +61,7 @@ public enum AmountExtractor {
         let medianHeight = OCRBlock.medianLineHeight(of: normalized)
 
         var result: [AmountCandidate] = []
+        var anyLabeled = false
         for (index, block) in normalized.enumerated() {
             let tokens = MoneyScanner.scan(block.text)
             let neighbors = normalized.enumerated()
@@ -66,6 +74,7 @@ public enum AmountExtractor {
                                    neighbors: neighbors,
                                    medianHeight: medianHeight,
                                    status: status)
+                if scored.labelDelta != 0 { anyLabeled = true }
                 result.append(AmountCandidate(
                     amountCents: token.cents,
                     rawText: token.rawText,
@@ -85,20 +94,55 @@ public enum AmountExtractor {
             return true
         }
         // 过滤明显噪声：得分过低（无任何上下文支持的裸数字）
-        return deduped
+        let filtered = deduped
             .filter { $0.score >= 30 }
-            .sorted { lhs, rhs in
-                lhs.score != rhs.score ? lhs.score > rhs.score : lhs.amountCents > rhs.amountCents
-            }
+
+        // 无锚点多金额取小（2026-12-11 交互审查 arena Q2）：电商/外卖截图常同时出现
+        // 商品原价与实付款，且原价字号往往更大（会吃满「居中大字 +30」版式加分）；
+        // 页面又没有任何「实付/合计/优惠券」锚点词时，更小的金额是实付的概率显著更高。
+        // 只对成功页、且全部候选都无语境标签时生效；降权取 45（=「合计」锚点权重），
+        // 语义是「无锚点时版式优势不可信」，但 OCR 识别置信度的显著差距仍能翻盘。
+        if status == .success, filtered.count >= 2, !anyLabeled {
+            let minimum = filtered.map(\.amountCents).min() ?? 0
+            return filtered
+                .map { candidate -> AmountCandidate in
+                    // 整页进入取小启发式：无论最终选哪个候选，都带上启发式标记
+                    //（PaymentParser 据此压低置信度——模糊场景不得伪装成高置信）
+                    if candidate.amountCents > minimum {
+                        return AmountCandidate(
+                            amountCents: candidate.amountCents, rawText: candidate.rawText,
+                            rect: candidate.rect, score: max(0, candidate.score - 45),
+                            reasons: candidate.reasons + ["无锚点多金额：更小者常见为实付 −45"],
+                            visionConfidence: candidate.visionConfidence,
+                            isNoAnchorHeuristic: true)
+                    }
+                    return AmountCandidate(
+                        amountCents: candidate.amountCents, rawText: candidate.rawText,
+                        rect: candidate.rect, score: candidate.score,
+                        reasons: candidate.reasons + ["无锚点多金额页面：整体低置信待复核"],
+                        visionConfidence: candidate.visionConfidence,
+                        isNoAnchorHeuristic: true)
+                }
+                .sorted { lhs, rhs in
+                    lhs.score != rhs.score ? lhs.score > rhs.score : lhs.amountCents > rhs.amountCents
+                }
+        }
+
+        return filtered.sorted { lhs, rhs in
+            lhs.score != rhs.score ? lhs.score > rhs.score : lhs.amountCents > rhs.amountCents
+        }
     }
 
     // MARK: - 评分
 
     static func score(token: MoneyScanner.MoneyToken, block: OCRBlock, blockText: String,
                       neighbors: [OCRBlock], medianHeight: Double, status: PaymentStatus)
-        -> (total: Double, reasons: [String]) {
+        -> (total: Double, reasons: [String], labelDelta: Double) {
         var total = 10.0
         var reasons: [String] = []
+        // 正/负锚点词的实际加减总量：extract 用它判断「页面有没有任何金额语境」
+        //（无锚点多金额取小规则只在全部候选 labelDelta == 0 时生效）。
+        var labelDelta = 0.0
 
         total += block.confidence * 20
         reasons.append(String(format: "识别置信度 %.2f", block.confidence))
@@ -110,12 +154,14 @@ public enum AmountExtractor {
         for (label, weight) in positiveLabels {
             if nearbyTexts.contains(where: { $0.contains(label) }) {
                 total += weight
+                labelDelta += weight
                 reasons.append("正向语境「\(label)」+\(Int(weight))")
             }
         }
         for (label, weight) in negativeLabels {
             if nearbyTexts.contains(where: { $0.contains(label) }) {
                 total += weight
+                labelDelta += weight
                 reasons.append("负向语境「\(label)」\(Int(weight))")
             }
         }
@@ -143,7 +189,7 @@ public enum AmountExtractor {
             total -= 20
             reasons.append("非成功页面 −20")
         }
-        return (max(0, total), reasons)
+        return (max(0, total), reasons, labelDelta)
     }
 }
 

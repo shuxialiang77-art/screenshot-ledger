@@ -84,7 +84,9 @@ struct TxnSplitSheetView: View {
                 .foregroundStyle(.secondary)
             MoneyKeypadView(input: $parts[index],
                             canComplete: true,
-                            onComplete: { activePartIndex = nil })
+                            onComplete: { activePartIndex = nil },
+                            // A12：这里只是收起键盘，不是保存——不再与手动页「完成=落账」同名同形不同义
+                            completeTitle: "收起")
         }
         .transition(.move(edge: .bottom))
     }
@@ -263,12 +265,18 @@ struct TxnSplitSheetView: View {
                 transactionDate: transaction.transactionDate,
                 source: transaction.source,
                 platform: transaction.platform,
+                // A1（2026-12-11 交互审查补漏）：统计/预算豁免随拆分继承——已标「不计入统计」
+                // 的垫付拆成多期后若不继承，子账整体回流统计；已标大额豁免的拆分同理回流预算。
+                excludeFromStats: transaction.excludeFromStats ?? false,
+                excludeFromBudget: transaction.excludeFromBudget ?? false,
                 accountName: transaction.accountName,
                 toAccountName: transaction.toAccountName,
                 // 事实标记继承：报销标注随拆分保留；退款关联/定期溯源不复制（禁止拆分的类型到不了这里）；
-                // 专项归属随拆分继承（拆的是同一笔钱，仍属于同一次专项）
+                // 专项归属随拆分继承（拆的是同一笔钱，仍属于同一次专项）；
+                // 安全可花三态直存（只对收入有意义，随原值走）
                 isReimbursable: transaction.isReimbursableFlag,
-                collectionUUID: transaction.collectionUUID))
+                collectionUUID: transaction.collectionUUID,
+                includeInSafeToSpend: transaction.includeInSafeToSpend))
         }
         context.delete(transaction)
         do {

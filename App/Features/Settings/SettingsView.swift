@@ -50,12 +50,9 @@ struct SettingsView: View {
                         get: { appLock.appLockEnabled },
                         set: { newValue in
                             Task {
-                                if newValue {
-                                    let ok = await appLock.tryEnableLock()
-                                    lockFailureHint = !ok
-                                } else {
-                                    appLock.disableLock()
-                                }
+                                // C13：开/关锁双向都要先过机主验证（关 = 安全降级，更须验证）
+                                let ok = newValue ? await appLock.tryEnableLock() : await appLock.tryDisableLock()
+                                lockFailureHint = !ok
                             }
                         }))
                     if lockFailureHint {

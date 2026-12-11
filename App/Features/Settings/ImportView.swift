@@ -110,7 +110,9 @@ struct ImportView: View {
                     }
                     .themeListRow()
                 }
-                if let preview, stage == .preview || stage == .importing, !workingRows.isEmpty {
+                // C5（2026-12-11 交互审查）：0 行结果时也渲染预览区——「添加一笔」按钮只在预览区，
+                // 旧条件把空结果整个藏掉，空态提示「点下方添加一笔」指向一个不存在的按钮。
+                if let preview, stage == .preview || stage == .importing {
                     previewSection(preview.summary.skipped)
                 }
                 if stage == .done, let resultText {
@@ -278,6 +280,9 @@ struct ImportView: View {
     private func applySavedRow(_ saved: ImportService.EditableRow) {
         if let index = workingRows.firstIndex(where: { $0.id == saved.id }) {
             workingRows[index] = saved
+            // C9（2026-12-11 交互审查）：编辑保存后若该行被核对判为已覆盖，会移入默认收起的
+            // 折叠组、从视野里无声消失。展开组让行留在视野内——刚编辑的东西不该凭空不见。
+            withAnimation(.snappy) { coveredExpanded = true }
         } else {
             workingRows.append(saved)
         }
@@ -612,6 +617,11 @@ struct ImportView: View {
         stage = .importing
         let skippedCount = preview?.summary.skipped.count ?? 0
         let container = modelContext.container
+        // C6（2026-12-11 交互审查）：完成态的「另有 N 笔」必须与预览页同口径——用同一份完整
+        // 行集（workingRows 全量，而非只提交的候选）+ 同一份会话内删除记忆复算。旧实现拿候选
+        // 子集复算，「账单侧」骤减 → 完成页数字从 2 跳到 290，同月同账单两个数互相矛盾。
+        let allRows = workingRows
+        let dismissed = dismissedSourceIndices
         Task.detached {
             do {
                 let outcome = try await ImportService.commit(
@@ -619,7 +629,7 @@ struct ImportView: View {
                     shouldCancel: { Task.isCancelled })
                 // 补录后复算方向二汇总：账本有、账单无的支出笔数（一行汇总口径）
                 let final = try? ImportService.reconcileFlagsAndCoverage(
-                    rows: rows, container: container, dismissedSourceIndices: [])
+                    rows: allRows, container: container, dismissedSourceIndices: dismissed)
                 await MainActor.run {
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     resultText = "已补录 \(outcome.imported) 笔"

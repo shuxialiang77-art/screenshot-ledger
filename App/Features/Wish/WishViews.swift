@@ -57,6 +57,13 @@ struct WishRowView: View {
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(theme.palette.accentGreen)
                             .labelStyle(.titleAndIcon)
+                    } else if isOverdue {
+                        // C12（2026-12-11 交互审查）：期限已过未攒够原来看不出任何逾期状态，
+                        // 与「没设期限」无从区分；不只靠颜色，徽标带文字。
+                        Label("已逾期", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(theme.palette.accentRed)
+                            .labelStyle(.titleAndIcon)
                     }
                     Spacer(minLength: 0)
                 }
@@ -101,11 +108,20 @@ struct WishRowView: View {
             }
     }
 
+    /// C12：期限已过仍未攒够 = 逾期（与「没设期限」区分开）。
+    private var isOverdue: Bool {
+        guard !summary.isAchieved, let deadline = wish.deadline else { return false }
+        let calendar = Calendar.current
+        return calendar.startOfDay(for: deadline) < calendar.startOfDay(for: Date())
+    }
+
     private var rowAccessibilityLabel: String {
         if summary.isAchieved {
             return "\(wish.name)，已达成，共攒了 \(MoneyFormatter.digits(cents: summary.depositedCents)) 元"
         }
-        return "\(wish.name)，已省 \(MoneyFormatter.digits(cents: summary.depositedCents)) 元，目标 \(MoneyFormatter.digits(cents: summary.targetCents)) 元，还差 \(MoneyFormatter.digits(cents: summary.remainingCents)) 元"
+        var text = "\(wish.name)，已省 \(MoneyFormatter.digits(cents: summary.depositedCents)) 元，目标 \(MoneyFormatter.digits(cents: summary.targetCents)) 元，还差 \(MoneyFormatter.digits(cents: summary.remainingCents)) 元"
+        if isOverdue { text += "，已逾期" }
+        return text
     }
 
     /// 设了期限时的节奏提示：「12月18日前 · 每天约省 ¥90」。
@@ -142,13 +158,20 @@ struct WishArchivedSheet: View {
     let wishes: [Wish]
     let summaries: [UUID: WishMath.Summary]
 
-    @State private var pendingDelete: Wish?
+    /// 待删除目标（C12：多选删除原来只处理 count == 1，多选时静默无效）。
+    @State private var pendingDelete: [Wish]?
     /// 恢复会突破同时进行上限（WishMath.maxWishes）时弹出说明；备份导入不做此限制
     ///（恢复用户自己的备份数据不得静默丢弃，上限只是 App 内主动创建/恢复动作的规则）。
     @State private var showRestoreBlocked = false
 
     private var archived: [Wish] {
         wishes.filter { $0.archivedAt != nil }
+    }
+
+    /// C12：单选点名声、多选报数量。
+    private var deleteDialogTitle: String {
+        guard let targets = pendingDelete else { return "删除愿望？" }
+        return targets.count == 1 ? "删除「\(targets[0].name)」？" : "删除这 \(targets.count) 个已归档愿望？"
     }
 
     var body: some View {
@@ -165,8 +188,9 @@ struct WishArchivedSheet: View {
                             row(wish)
                         }
                         .onDelete { offsets in
+                            // C12：单选/多选都走同一确认——多选原来什么都不发生（坏死交互）。
                             let targets = offsets.map { archived[$0] }
-                            if targets.count == 1 { pendingDelete = targets[0] }
+                            if !targets.isEmpty { pendingDelete = targets }
                         }
                     }
                     .themeListScrollBackground()
@@ -180,13 +204,13 @@ struct WishArchivedSheet: View {
                         .accessibilityIdentifier("wish.archived.done")
                 }
             }
-            .confirmationDialog("删除「\(pendingDelete?.name ?? "")」？",
+            .confirmationDialog(deleteDialogTitle,
                                 isPresented: Binding(get: { pendingDelete != nil },
                                                      set: { if !$0 { pendingDelete = nil } }),
                                 titleVisibility: .visible) {
                 Button("删除愿望和全部省入记录", role: .destructive) {
-                    if let wish = pendingDelete {
-                        WishStore.deleteWish(wish, context: context)
+                    if let wishes = pendingDelete {
+                        for wish in wishes { WishStore.deleteWish(wish, context: context) }
                         try? context.save()
                     }
                     pendingDelete = nil

@@ -1,7 +1,7 @@
 # AGENTS.md — 截图智能记账（Screenshot-first Personal Finance Tracker）
 
 > 你（AI 编码代理）正在一台 Mac 上接手这个开源项目。本文件是你的任务简报。
-> 项目状态：**Stage 2–44 代码已完成**（截图记账全功能 + 预算/安全可花/小组件/账单导入），核心解析层 `Packages/LedgerCore` 数百个单元测试在本机 `swift test` 全绿；完整实施史见 `docs/02-Stage-Notes.md`。
+> 项目状态：**Stage 2–47 代码已完成**（截图记账全功能 + 预算/安全可花/小组件/账单导入 + 交互歧义审查两批修复），核心解析层 `Packages/LedgerCore` 数百个单元测试在本机 `swift test` 全绿；完整实施史见 `docs/02-Stage-Notes.md`。
 > 你的任务二选一：**部署验证**（外部来的智能体按 `DEPLOY.md` 克隆→生成工程→测试→模拟器跑通）或**继续迭代**（按 `docs/02-Stage-Notes.md` §5 待办）。工程铁律见 §5，任何改动不得违反。
 
 ## 1. 这是什么项目

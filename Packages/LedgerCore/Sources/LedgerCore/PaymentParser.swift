@@ -68,7 +68,20 @@ public enum PaymentParser {
 
         let amountConfidence: Double
         if let top {
-            amountConfidence = confidence(vision: top.visionConfidence, score: top.score, status: statusResult.status)
+            var value = confidence(vision: top.visionConfidence, score: top.score, status: statusResult.status)
+            // 零钱通/余额宝资产划转（转入/转出，2026-12-11 交互审查 arena R2 裁决）：版式与付款页
+            // 几乎一致，OCR 极易当成消费支出；解析层静默前置降级（不加新 UI 层、零新增点击），
+            // 把金额置信度压到低置信阈值之下 → 确认页走既有黄色低置信提示，交用户复核。
+            if looksLikeInternalTransfer(fullText) {
+                value = min(value, internalTransferConfidenceCap)
+            }
+            // 无锚点多金额取小是启发式（arena 复审 Stage 47-P1：不能让启发式选择伪装成高置信）：
+            // 页面本就模糊——两个金额都没有语境词，取小只是更可能的猜测；
+            // 无论选了哪个，置信度压到低置信线下，黄色提示交用户复核。
+            if top.isNoAnchorHeuristic {
+                value = min(value, noAnchorHeuristicConfidenceCap)
+            }
+            amountConfidence = value
             if amountConfidence < 0.70 { warnings.append(.lowAmountConfidence) }
         } else {
             amountConfidence = 0
@@ -114,6 +127,24 @@ public enum PaymentParser {
             paymentDate: timeCandidate?.date,
             paymentDateConfidence: timeCandidate?.confidence ?? 0,
             warnings: warnings)
+    }
+
+    /// 资产划转识别（转入零钱通/余额宝等）。必须**产品专名 + 划转方向词同时命中**：
+    /// 「零钱通」「余额宝」单独出现常是付款方式（「付款方式 余额宝」= 正常消费），
+    /// 只按产品名降级会误伤；「转入/转出」单独出现又太泛。两者同现才是资产划转页。
+    /// 「余额」「理财」等泛词不收（普通账单页常含「余额」）。
+    static let internalTransferProducts = ["零钱通", "余额宝"]
+    static let internalTransferVerbs = ["转入", "转出"]
+
+    /// 命中资产划转后的金额置信度上限（< 0.70 低置信阈值，必然触发黄色提示）。
+    static let internalTransferConfidenceCap = 0.55
+
+    /// 无锚点多金额取小启发式页面的金额置信度上限（同样必过低置信线）。
+    static let noAnchorHeuristicConfidenceCap = 0.65
+
+    static func looksLikeInternalTransfer(_ fullText: String) -> Bool {
+        internalTransferProducts.contains { fullText.contains($0) }
+            && internalTransferVerbs.contains { fullText.contains($0) }
     }
 
     static func statusBonus(_ status: PaymentStatus) -> Double {

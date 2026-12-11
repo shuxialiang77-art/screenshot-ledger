@@ -281,7 +281,7 @@ struct BudgetView: View {
                           systemImage: "exclamationmark.triangle.fill")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(theme.palette.overspend)
-                    Text("预算 \(MoneyFormatter.string(cents: budget.amountCents))，净支出 \(MoneyFormatter.string(cents: spentCents))\(budgetExemptSuffix)。下面按分类看钱花在哪，点任意分类看明细。")
+                    Text("预算 \(MoneyFormatter.string(cents: budget.amountCents))，\(spentLabel) \(MoneyFormatter.string(cents: spentCents))\(budgetExemptSuffix)。下面按分类看钱花在哪，点任意分类看明细。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -310,7 +310,7 @@ struct BudgetView: View {
                 VStack(alignment: .leading, spacing: DS.s1) {
                     Label("\(monthLabel)支出在预算内", systemImage: "checkmark.circle.fill")
                         .font(.subheadline.weight(.semibold))
-                    Text("预算 \(MoneyFormatter.string(cents: budget.amountCents))，净支出 \(MoneyFormatter.string(cents: spentCents))\(budgetExemptSuffix)（已用 \(Int((progress * 100).rounded()))%）。")
+                    Text("预算 \(MoneyFormatter.string(cents: budget.amountCents))，\(spentLabel) \(MoneyFormatter.string(cents: spentCents))\(budgetExemptSuffix)（已用 \(Int((progress * 100).rounded()))%）。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -321,7 +321,7 @@ struct BudgetView: View {
                 Label("\(monthLabel)还没有设置预算", systemImage: "gauge")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
-                Text("\(monthLabel)净支出 \(MoneyFormatter.string(cents: spentCents))\(budgetExemptSuffix)。设置预算后，这里会直接显示超支状态。")
+                Text("\(monthLabel)\(spentLabel) \(MoneyFormatter.string(cents: spentCents))\(budgetExemptSuffix)。设置预算后，这里会直接显示超支状态。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -496,9 +496,17 @@ struct BudgetView: View {
     // MARK: 分类预算
 
     private var addableCategories: [String] {
+        // B12（2026-12-11 交互审查）：本页 @Query 未带谓词，列出的是全部分类——
+        // 给收入/隐藏分类设预算会得到一张永远 ¥0 的死预算卡。只允许真实支出分类。
         let budgeted = Set(categoryBudgets.compactMap(\.categoryName))
-        return expenseCategories.map(\.name).filter { !budgeted.contains($0) }
+        return expenseCategories
+            .filter { $0.kind == .expense && !$0.isHidden }
+            .map(\.name)
+            .filter { !budgeted.contains($0) }
     }
+
+    /// B12：横幅口径词跟随净/毛开关——「同屏必须同口径」。
+    private var spentLabel: String { netExpenseMode ? "净支出" : "毛支出" }
 
     private var categoryBudgetSection: some View {
         Section {

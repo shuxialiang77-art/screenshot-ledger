@@ -182,10 +182,22 @@ struct TransactionDetailView: View {
                     UISelectionFeedbackGenerator().selectionChanged()
                 }))
         }
-        .confirmationDialog("删除这笔账目？", isPresented: $confirmDelete, titleVisibility: .visible) {
+        // C11（2026-12-11 交互审查）：定期账单自动入账的删除 = 该期被永久标记跳过、
+        // 之后补账不再重生，必须如实披露，不能用与普通账目相同的通用确认。
+        .confirmationDialog(recurringDelete ? "删除这条自动入账？" : "删除这笔账目？",
+                            isPresented: $confirmDelete, titleVisibility: .visible) {
             deleteButtons
+        } message: {
+            if recurringDelete {
+                Text("这是定期账单「\(transaction.recurringBillName ?? "")」的自动入账。删除后这一期会被永久跳过，之后不会再自动补记，也无法恢复。")
+            } else {
+                Text("删除后无法恢复。")
+            }
         }
     }
+
+    /// 是否为定期账单自动入账（C11 披露口径）。
+    private var recurringDelete: Bool { transaction.source == .recurring }
 
     /// 小票字段行：左标签、右值（值右对齐、长文本换行）。
     private func receiptRow(label: String, value: String) -> some View {
@@ -460,7 +472,7 @@ struct TransactionDetailView: View {
 
     @ViewBuilder
     private var deleteButtons: some View {
-        Button("删除", role: .destructive) {
+        Button(recurringDelete ? "删除并跳过这一期" : "删除", role: .destructive) {
             // 定期账单自动入账的删除会记录跳过标记，避免下次补账悄悄重生。
             LedgerStore.RecurringBills.deleteTransaction(transaction, context: context)
             UINotificationFeedbackGenerator().notificationOccurred(.warning)

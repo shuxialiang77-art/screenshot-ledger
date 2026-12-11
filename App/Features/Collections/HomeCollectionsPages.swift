@@ -199,6 +199,11 @@ struct DailyExpensesView: View {
         .padding(.vertical, DS.s2)
     }
 
+    /// B6：汇总行月份词——历史月跟随正上方的月份头（如「10月」），不再硬编码「本月」。
+    private var summaryMonthLabel: String {
+        monthOffset == 0 ? "本月" : "\(monthComponents.month)月"
+    }
+
     private var summaryCard: some View {
         VStack(alignment: .leading, spacing: DS.s2) {
             HStack(alignment: .firstTextBaseline) {
@@ -219,9 +224,9 @@ struct DailyExpensesView: View {
                 Spacer()
             }
             HStack(spacing: DS.s2) {
-                Text(netExpenseMode
-                     ? "本月净支出 \(MoneyFormatter.string(cents: split.totalCents))"
-                     : "本月支出 \(MoneyFormatter.string(cents: split.grossTotalCents))")
+                // B6：历史月不再硬编码「本月」——正上方月份头显示「2025年10月」，
+                // 汇总行必须跟随（否则同屏两个月份互相矛盾）。
+                Text("\(summaryMonthLabel)\(netExpenseMode ? "净支出" : "支出") \(MoneyFormatter.string(cents: netExpenseMode ? split.totalCents : split.grossTotalCents))")
                     .font(.footnote)
                     .monospacedDigit()
                 if !netExpenseMode {
@@ -290,6 +295,9 @@ struct DailyExpensesView: View {
                 .accessibilityIdentifier("daily.batch.move")
             }
         } else {
+            // B6（2026-12-11 交互审查）：本页原来没有任何记账入口，空态却指引「点右上角 +」
+            // ——幽灵按钮死锁。补上与其余页同款的 toolbar +（截图/手动二选一），文案即成真。
+            ToolbarItem(placement: .topBarTrailing) { AddMenuButton() }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     enterSelection()

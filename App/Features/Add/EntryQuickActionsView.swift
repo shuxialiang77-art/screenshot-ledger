@@ -9,8 +9,11 @@ struct EntryQuickActionsView: View {
     let accountTitle: String
     let merchantTitle: String
     let noteTitle: String
-    /// 集合 chip（Stage 30）：转账 / 退款不参与集合，调用方传 nil 即不显示。
+    /// 集合 chip（Stage 30）：转账 / 退款 / 收入不参与集合，调用方传 nil 即不显示。
     var collectionTitle: String? = nil
+    /// 日期提示（2026-12-11 交互审查 A11）：「再记一笔」会保留上一笔日期（批量补账的效率设计），
+    /// 但必须显眼——非今天时调用方传「记在昨天」等文字，chip 变橙注明实际记账日。
+    var dateAttention: String? = nil
 
     let onDate: () -> Void
     let onAccount: () -> Void
@@ -22,7 +25,8 @@ struct EntryQuickActionsView: View {
 
     var body: some View {
         FlowLayout(spacing: DS.s2) {
-            chip(title: dateTitle, symbol: "calendar", identifier: "manual.date", action: onDate)
+            chip(title: dateTitle, symbol: "calendar", identifier: "manual.date",
+                 attention: dateAttention, action: onDate)
             if !accountTitle.isEmpty {
                 chip(title: accountTitle, symbol: "wallet.pass", identifier: "manual.account", action: onAccount)
             }
@@ -36,22 +40,28 @@ struct EntryQuickActionsView: View {
     }
 
     private func chip(title: String, symbol: String, identifier: String,
+                      attention: String? = nil,
                       action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: symbol)
+            // 非今天日期（A11）：不只靠颜色——chip 文字直接注明「记在昨天/记在X月X日」
+            let label = attention.map { "\(title) · \($0)" } ?? title
+            Label(label, systemImage: symbol)
                 .font(.footnote)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(theme.palette.primaryText)
+                .foregroundStyle(attention == nil ? theme.palette.primaryText : .orange)
                 .padding(.horizontal, DS.s3)
                 .frame(minHeight: 40)
                 .background(theme.palette.cardBackground, in: Capsule())
                 .overlay {
-                    Capsule().stroke(theme.palette.border.opacity(0.6), lineWidth: 1)
+                    Capsule().stroke(
+                        attention == nil ? theme.palette.border.opacity(0.6) : Color.orange.opacity(0.7),
+                        lineWidth: attention == nil ? 1 : 1.5)
                 }
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
+        .accessibilityLabel(attention.map { "\(title)，\($0)" } ?? title)
     }
 }
 

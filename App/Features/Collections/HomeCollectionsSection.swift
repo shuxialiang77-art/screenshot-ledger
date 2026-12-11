@@ -617,6 +617,11 @@ struct CollectionHomeRow: View {
                 Text(amount)
                     .font(.body.weight(.semibold))
                     .monospacedDigit()
+                // B7（2026-12-11 交互审查）：专项行金额是全时期累计，而隔壁日常卡是所选月——
+                // 同屏双时期必须显式标注，否则用户拿月度心智读累计数。
+                Text("累计")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 Text("· \(totals.count) 笔")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -666,7 +671,7 @@ struct CollectionHomeRow: View {
     }
 
     private func accessibilityText(dateText: String, statusText: String, amount: String) -> String {
-        var text = "\(record.name)，\(dateText)，\(statusText)，已花 \(MoneyFormatter.digits(cents: totals.netCents)) 元，\(totals.count) 笔"
+        var text = "\(record.name)，\(dateText)，\(statusText)，累计已花 \(MoneyFormatter.digits(cents: totals.netCents)) 元，\(totals.count) 笔"
         if let budget = budgetCents, budget > 0 {
             text += "，预算 \(MoneyFormatter.digits(cents: budget)) 元"
         }

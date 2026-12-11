@@ -18,7 +18,8 @@ struct MoodCheckinStrip: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.s2) {
-            Text("今天心情如何？")
+            // B11（2026-12-11 交互审查）：补历史日的心情时问「今天」是时间语义混乱，跟随所选日
+            Text(Calendar.current.isDateInToday(day) ? "今天心情如何？" : "\(TxnDisplay.dayTitle(for: day))心情如何？")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             HStack(spacing: DS.s2) {

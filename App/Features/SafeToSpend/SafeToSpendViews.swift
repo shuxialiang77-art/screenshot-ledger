@@ -421,7 +421,7 @@ struct SafeToSpendDetailView: View {
                 ForEach(summary.incomes, id: \.id) { item in
                     incomeRow(item)
                 }
-                Text("工资类收入默认计入可花；其余默认不计入。拨动开关即记下手动标记，之后不再自动判断。")
+                Text("工资类收入默认计入可花；其余默认不计入。点右侧标签可手动指定，也可随时改回跟随自动推断。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -448,32 +448,62 @@ struct SafeToSpendDetailView: View {
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(theme.palette.income)
-            Toggle("", isOn: toggleBinding(for: item))
-                .labelsHidden()
-                .accessibilityLabel("\(item.categoryName ?? "收入")计入可花")
+            // B13（2026-12-11 交互审查）：旧 Toggle 两态一旦手动拨动就回不去自动推断，
+            // 「已手动旁路」也是生造词。改三态 Menu：「跟随自动推断」写回 nil 恢复推断。
+            Menu {
+                Button {
+                    setIncomeState(item, to: nil)
+                } label: {
+                    Label("跟随自动推断", systemImage: item.inferred ? "checkmark" : "wand.and.stars")
+                }
+                Button {
+                    setIncomeState(item, to: true)
+                } label: {
+                    Label("计入本期生活费", systemImage: !item.inferred && item.included ? "checkmark" : "checkmark.circle")
+                }
+                Button {
+                    setIncomeState(item, to: false)
+                } label: {
+                    Label("不计入", systemImage: !item.inferred && !item.included ? "checkmark" : "xmark.circle")
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(menuStateLabel(item))
+                        .font(.footnote.weight(.medium))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2.weight(.semibold))
+                }
+                .foregroundStyle(item.inferred ? Color.secondary : theme.palette.brand)
+                .padding(.horizontal, DS.s2)
+                .padding(.vertical, 6)
+                .background(Color(.tertiarySystemFill), in: Capsule())
+            }
+            .accessibilityLabel("\(item.categoryName ?? "收入")是否计入可花，当前\(stateCaption(item))")
+            .accessibilityIdentifier("sts.income.menu")
         }
         .padding(.vertical, DS.s1)
         .accessibilityElement(children: .contain)
     }
 
+    /// 三态状态词（B13：废弃「已手动旁路」这类工程术语，全部平实中文）。
     private func stateCaption(_ item: SafeToSpend.IncomeItem) -> String {
         if item.inferred {
-            return item.included ? "工资类默认计入" : "默认不计入"
+            return item.included ? "自动推断·计入" : "自动推断·不计入"
         }
-        return item.included ? "已手动计入" : "已手动旁路"
+        return item.included ? "手动设为计入" : "手动设为不计入"
     }
 
-    /// 单笔开关：拨动 = 写手动标记（true/false），覆盖默认推断并立即刷新汇总。
-    private func toggleBinding(for item: SafeToSpend.IncomeItem) -> Binding<Bool> {
-        Binding(
-            get: { item.included },
-            set: { newValue in
-                guard let txn = transactions.first(where: { $0.uuid == item.id }) else { return }
-                txn.includeInSafeToSpend = newValue
-                txn.updatedAt = Date()
-                try? context.save()
-                UISelectionFeedbackGenerator().selectionChanged()
-            })
+    private func menuStateLabel(_ item: SafeToSpend.IncomeItem) -> String {
+        item.inferred ? "自动" : (item.included ? "计入" : "不计入")
+    }
+
+    /// 三态写入：nil = 恢复自动推断，true/false = 手动标记；立即保存并刷新汇总。
+    private func setIncomeState(_ item: SafeToSpend.IncomeItem, to newValue: Bool?) {
+        guard let txn = transactions.first(where: { $0.uuid == item.id }) else { return }
+        txn.includeInSafeToSpend = newValue
+        txn.updatedAt = Date()
+        try? context.save()
+        UISelectionFeedbackGenerator().selectionChanged()
     }
 
     // MARK: 透支提示（负数红色直说不粉饰）

@@ -28,6 +28,8 @@ struct SavingsPlanDetailView: View {
     @State private var mergeTarget: SavingsPlan?
     @State private var deletePrimaryConfirm = false
     @State private var showNewBackup = false
+    /// C4（2026-12-11 交互审查）：详情页原来没有编辑入口，口径说明却写着「编辑计划可改为具体银行」。
+    @State private var showEditPlan = false
 
     private var calendar: Calendar { RecurringCalendar.current }
     private var isPrimaryPlan: Bool { plan.isPrimaryPlan }
@@ -140,6 +142,9 @@ struct SavingsPlanDetailView: View {
             if isRoot {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Button { showEditPlan = true } label: {
+                            Label("编辑计划", systemImage: "pencil")
+                        }
                         Button { showNewBackup = true } label: {
                             Label("新建备用方案", systemImage: "plus")
                         }
@@ -165,6 +170,11 @@ struct SavingsPlanDetailView: View {
         }
         .sheet(isPresented: $showNewBackup) {
             NavigationStack { SavingsPlanEditSheet(existing: nil) }
+                .presentationDetents([.large])
+        }
+        // C4：编辑本计划（SavingsPlanEditSheet 自带 existing != nil 的更新路径与放弃确认）
+        .sheet(isPresented: $showEditPlan) {
+            NavigationStack { SavingsPlanEditSheet(existing: plan) }
                 .presentationDetents([.large])
         }
         .confirmationDialog("删除这笔存入记录？",

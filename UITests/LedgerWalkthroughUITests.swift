@@ -221,6 +221,9 @@ final class LedgerWalkthroughUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["从"].waitForExistence(timeout: 5), "转账模式未出现转出账户行")
         snap("15-转账模式")
         app.buttons["取消"].firstMatch.tap()
+        // A8（2026-12-11 交互审查）：切过类型 = 有改动，取消先弹放弃确认（与改金额同规则）
+        let discard = app.buttons["放弃更改"].firstMatch
+        if discard.waitForExistence(timeout: 2) { discard.tap() }
 
         // 9. 设置 → 快捷指令设置：两条路线卡 + 步骤 5 快速版（滑到底验证长文案排版）
         app.tabBars.buttons["设置"].tap()
@@ -1675,7 +1678,8 @@ final class LedgerWalkthroughUITests: XCTestCase {
 extension LedgerWalkthroughUITests {
 
     /// 全链：发薪日已设（demo 播种 10 号）→ 首页摘要卡 → 明细展开页「为什么是这个数」
-    /// → 旁路奖金单笔「计入可花」→ 汇总即时联动（旁路归零、手动标记文案出现）。
+    /// → 旁路奖金三态 Menu「计入本期生活费」→ 汇总即时联动（旁路归零、手动标记文案出现）
+    /// → 「跟随自动推断」恢复 nil 推断态（B13：2026-12-11 交互审查，两态 Toggle 改三态 Menu）。
     /// 带 -resetDemoData：周期内奖金/工资是账目数据，依赖全新播种（老演示库没有）。
     @MainActor
     func testSafeToSpendCardDetailAndBypassToggle() throws {
@@ -1694,31 +1698,37 @@ extension LedgerWalkthroughUITests {
         XCTAssertTrue(app.staticTexts["进账明细"].exists, "明细页未出现进账明细区")
         snap("s44-2-明细页")
 
-        // 单笔开关：奖金（默认旁路）拨成计入 → 旁路汇总行消失、状态文案变「已手动计入」
-        let bonusToggle = app.switches["奖金计入可花"].firstMatch
-        XCTAssertTrue(bonusToggle.waitForExistence(timeout: 5), "奖金行开关未出现")
-        XCTAssertTrue(scrollToHittable(bonusToggle, in: app), "奖金行开关在屏外且滚动后仍不可点")
-        XCTAssertEqual(bonusToggle.value as? String, "0", "奖金默认旁路，开关初始应为 off")
-        // SwiftUI 开关对 a11y activate 点按不响应（实测 value 不变），坐标点按 = 真实触点。
-        bonusToggle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        snap("s44-3-tap后")   // 先留现场再断言（诊断用）
-        XCTAssertEqual(bonusToggle.value as? String, "1", "拨动后开关视觉态应为 on")
+        // 三态 Menu：奖金（默认推断·不计入）改为「计入本期生活费」→ 旁路汇总行消失、文案变手动计入
+        let bonusMenu = app.buttons
+            .matching(NSPredicate(format: "label CONTAINS '奖金' AND label CONTAINS '计入可花'")).firstMatch
+        XCTAssertTrue(bonusMenu.waitForExistence(timeout: 5), "奖金行三态标签未出现")
+        XCTAssertTrue(scrollToHittable(bonusMenu, in: app), "奖金行标签在屏外且滚动后仍不可点")
+        bonusMenu.tap()
+        let includeItem = app.buttons["计入本期生活费"].firstMatch
+        XCTAssertTrue(includeItem.waitForExistence(timeout: 5), "Menu 未弹出「计入本期生活费」")
+        includeItem.tap()
+        snap("s44-3-选计入后")
         XCTAssertTrue(app.staticTexts
-            .matching(NSPredicate(format: "label CONTAINS '已手动计入'")).firstMatch
-            .waitForExistence(timeout: 5), "拨动后未落手动标记文案")
+            .matching(NSPredicate(format: "label CONTAINS '手动设为计入'")).firstMatch
+            .waitForExistence(timeout: 5), "改计入后未落手动标记文案")
         let bypassHint = app.staticTexts
             .matching(NSPredicate(format: "label CONTAINS '未计入'")).firstMatch
         XCTAssertFalse(bypassHint.exists, "奖金计入后旁路汇总行应消失")
         snap("s44-3-计入联动")
 
-        // 拨回旁路：状态文案变「已手动旁路」，旁路汇总行回归
-        _ = scrollToHittable(bonusToggle, in: app)
-        bonusToggle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // 改回「跟随自动推断」：恢复 nil 推断态（B13 新能力：旧 Toggle 拨动后回不去），旁路汇总行回归
+        let bonusMenuAgain = app.buttons
+            .matching(NSPredicate(format: "label CONTAINS '奖金' AND label CONTAINS '计入可花'")).firstMatch
+        _ = scrollToHittable(bonusMenuAgain, in: app)
+        bonusMenuAgain.tap()
+        let autoItem = app.buttons["跟随自动推断"].firstMatch
+        XCTAssertTrue(autoItem.waitForExistence(timeout: 5), "Menu 未弹出「跟随自动推断」")
+        autoItem.tap()
         XCTAssertTrue(app.staticTexts
-            .matching(NSPredicate(format: "label CONTAINS '已手动旁路'")).firstMatch
-            .waitForExistence(timeout: 5), "拨回后未落手动旁路文案")
-        XCTAssertTrue(bypassHint.waitForExistence(timeout: 5), "拨回后旁路汇总行应回归")
-        snap("s44-4-拨回旁路")
+            .matching(NSPredicate(format: "label CONTAINS '自动推断·不计入'")).firstMatch
+            .waitForExistence(timeout: 5), "恢复推断后未回落默认不计入文案")
+        XCTAssertTrue(bypassHint.waitForExistence(timeout: 5), "恢复推断后旁路汇总行应回归")
+        snap("s44-4-改回自动推断")
     }
 
     /// 未设置发薪日（-payday 0 强制）：功能本体隐藏，只留一行虚线引导，点开可设。

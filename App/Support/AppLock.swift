@@ -43,9 +43,13 @@ final class AppLockController {
         return true
     }
 
-    func disableLock() {
+    /// C13（2026-12-11 交互审查）：关闭锁是安全降级，必须先验证机主——否则手机短暂离手
+    /// （借人看照片）时任何人都可一键永久关锁。与开启对称：验证通过才允许关闭。
+    func tryDisableLock() async -> Bool {
+        guard await BiometricAuth.authenticate(reason: "验证后关闭 Face ID 锁") else { return false }
         appLockEnabled = false
         isLocked = false
+        return true
     }
 }
 

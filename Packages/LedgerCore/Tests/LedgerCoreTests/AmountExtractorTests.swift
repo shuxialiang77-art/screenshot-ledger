@@ -86,3 +86,40 @@ final class AmountExtractorTests: XCTestCase {
         XCTAssertTrue(candidates.isEmpty)
     }
 }
+
+// MARK: - 无锚点多金额取小（2026-12-11 交互审查 arena Q2：优惠券原价 vs 实付）
+
+extension AmountExtractorTests {
+
+    func testNoAnchorMultipleAmountsPrefersSmaller() {
+        // 无任何锚点词、原价字号更大（吃满居中大字加分）→ 首选更小的实付
+        let blocks = [
+            block("¥45.00", y: 0.10, h: 0.08),
+            block("¥15.00", y: 0.30),
+        ]
+        let candidates = AmountExtractor.extract(blocks: blocks, status: .success)
+        XCTAssertEqual(candidates.first?.amountCents, 1500,
+                       "无锚点时更小金额应排第一（原价常是更大字号）")
+        XCTAssertTrue(candidates.last?.reasons.contains("无锚点多金额：更小者常见为实付 −45") ?? false)
+    }
+
+    func testAnchorStillBeatsSmallerAmount() {
+        // 有「实付」锚点时不受取小规则影响
+        let blocks = [
+            block("¥100.00", y: 0.10, h: 0.08),
+            block("实付 ¥80.00", y: 0.30),
+        ]
+        let candidates = AmountExtractor.extract(blocks: blocks, status: .success)
+        XCTAssertEqual(candidates.first?.amountCents, 8000)
+        XCTAssertNil(candidates.first { $0.reasons.contains { $0.contains("无锚点多金额") } },
+                     "任一候选带锚点即不触发取小规则")
+    }
+
+    func testNoAnchorRuleNeedsTwoAmounts() {
+        // 单金额页面不受影响
+        let candidates = AmountExtractor.extract(
+            blocks: [block("¥45.00", y: 0.10, h: 0.08)], status: .success)
+        XCTAssertEqual(candidates.count, 1)
+        XCTAssertEqual(candidates.first?.amountCents, 4500)
+    }
+}

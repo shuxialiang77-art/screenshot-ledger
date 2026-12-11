@@ -36,6 +36,10 @@ struct RootView: View {
     /// 秒开模式（优化点 #1）：冷启动直达截图记账。
     @AppStorage("quickOpen") private var quickOpen = false
     @State private var showQuickOpenSheet = false
+    /// C13（2026-12-11 交互审查）：锁屏 fullScreenCover 与秒开 sheet 是同视图上的两个
+    /// presentation，同帧/叠层竞争会互相顶掉（锁不出现或 sheet 不出现）。改「先记账、
+    /// 解锁后再开」：落锁/已锁时把秒开意图挂到 pendingQuickOpen，解锁 onChange 补开。
+    @State private var pendingQuickOpen = false
 
     var body: some View {
         Group {
@@ -56,6 +60,11 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             appLock.scenePhaseChanged(phase)
+            // C13：退后台落锁前先收起秒开 sheet——fullScreenCover 盖不到已呈现的 sheet 上
+            if phase == .background, showQuickOpenSheet {
+                showQuickOpenSheet = false
+                if quickOpen { pendingQuickOpen = true }
+            }
             // 小组件快照：退后台兜底本次会话的全部改动；回前台上兜底跨午夜翻篇
             // （MainTabView 补完定期账单后还会再刷一次，保证快照晚于补账落库）。
             if phase == .background || phase == .inactive || phase == .active {
@@ -81,8 +90,19 @@ struct RootView: View {
         }
         #endif
         .onAppear {
-            // 每次冷启动只直开一次；普通点图标也走秒开（设置可关）
+            // 每次冷启动只直开一次；普通点图标也走秒开（设置可关）。
+            // C13：已落锁时不与锁屏抢呈现，解锁后再开。
             if quickOpen && hasOnboarded {
+                if appLock.isLocked {
+                    pendingQuickOpen = true
+                } else {
+                    showQuickOpenSheet = true
+                }
+            }
+        }
+        .onChange(of: appLock.isLocked) { _, locked in
+            if !locked, pendingQuickOpen, quickOpen, hasOnboarded {
+                pendingQuickOpen = false
                 showQuickOpenSheet = true
             }
         }
