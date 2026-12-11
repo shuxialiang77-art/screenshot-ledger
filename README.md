@@ -1,8 +1,31 @@
 # 截图智能记账 · Screenshot Ledger
 
-**一款纯本地的中文 iPhone 记账 App：微信/支付宝付款后截图 → 设备端 Vision OCR 识别 → 一屏确认完成记账。**
+> **花钱是快乐的，乱花钱不是。**
+> 为热爱买单的那一刻，钱完成了它的使命；而含糊不清的花销，会让快乐失去回声。
+> 记账不必是苦行——它可以是记录生活的一种方式：一张付款截图、一次轻轻确认，日子便有了自己的账本。
+> 看清每一分钱的去向，不是为了焦虑，而是为了把每一笔「值得」，花得更安心。
 
+**一款纯本地的中文 iPhone 记账 App：微信/支付宝付款后截图 → 设备端 Vision OCR 识别 → 一屏确认完成记账。**
 Local Only · 仅 CNY · 简体中文 · 零第三方依赖 · 零服务器 · 零 iCloud · 零遥测
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/images/ocr-confirmation.png" width="235" alt="截图 OCR 确认页：金额、商户、推荐分类、一屏保存"><br>
+      <b>截图识别，一屏确认记账</b>
+    </td>
+    <td align="center" width="34%">
+      <img src="docs/images/home-showcase.png" width="330" alt="首页：本月净支出、安全可花、预算，以及日常开销/专项/愿望清单"><br>
+      <b>净支出与安全可花，一眼看清</b>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/images/stats.png" width="235" alt="收支图表：分类环形图与每日支出柱状图"><br>
+      <b>收支趋势与商户明细，随时回看</b>
+    </td>
+  </tr>
+</table>
+
+*截图均为 App 真实界面与内置合成演示数据，不含任何真实账目。*
 
 > 北极星指标：从「截好一张付款图」到「账已记完」**≤ 5 次点击、≤ 12 秒**。少花力气记账，是这个项目所有设计的唯一标尺。
 
